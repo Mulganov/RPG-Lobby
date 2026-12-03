@@ -72,6 +72,11 @@ final class DonateBook {
 
     private static final Key FONT = Key.key("bb_store", "book");
     private static final int PAGE_SIZE = 6;
+    private static final int PAGE_WIDTH = 160;
+    private static final int GLYPH_ADVANCE = PAGE_WIDTH + 1;
+    // The dialog reserves 4 px on either side of the text, and each tile
+    // advances one extra pixel before its spacing glyph moves the cursor back.
+    private static final int SPREAD_MESSAGE_WIDTH = GLYPH_ADVANCE + PAGE_WIDTH + 8;
 
     private void render(JavaPlugin plugin, Player player, Page page, String readPage, int index,
                         BiConsumer<Map<String, String>, Integer> select){
@@ -97,7 +102,7 @@ final class DonateBook {
         List<DialogBody> body = new ArrayList<>();
         List<ActionButton> buttons = new ArrayList<>();
         if (illustrated){
-            body.add(DialogBody.plainMessage(spread(page, visible, prev, next, index, 0), 325));
+            body.add(DialogBody.plainMessage(spread(page, visible, prev, next, index, 0), SPREAD_MESSAGE_WIDTH));
         }else{
             body.add(DialogBody.plainMessage(Component.text(page.title() + "   •   " + page.platinum()
                     + " пл.   •   " + (index + 1) + "/" + spreads, NamedTextColor.GOLD)));
@@ -157,7 +162,7 @@ final class DonateBook {
                         if (generation == turn){
                             DialogBase base = DialogBase.builder(Component.text("Магазин BuildBorn"))
                                     .pause(false).canCloseWithEscape(true)
-                                    .body(List.of(DialogBody.plainMessage(spread(null, List.of(), null, null, 0, image), 325))).build();
+                                    .body(List.of(DialogBody.plainMessage(spread(null, List.of(), null, null, 0, image), SPREAD_MESSAGE_WIDTH))).build();
                             player.showDialog(Dialog.create(builder -> builder.empty().base(base)
                                     .type(DialogType.notice(ActionButton.create(Component.text("Закрыть"), null, 100, null)))));
                         }
@@ -212,11 +217,11 @@ final class DonateBook {
                     label = label.substring(0, 16) + "…";
                 }
                 Component tile = Component.text(Character.toString(0xe000 + frame * 32 + row * 2 + col))
-                        .append(shift(-161));
-                int x = (160 - label.length() * 8) / 2;
+                        .append(shift(-GLYPH_ADVANCE));
+                int x = (PAGE_WIDTH - label.length() * 8) / 2;
                 tile = tile.append(shift(x)).append(Component.text(label,
                         net.kyori.adventure.text.format.TextColor.color(link == null ? 0x55321b : 0x75232a)))
-                        .append(shift(160 - x - label.length() * 8));
+                        .append(shift(PAGE_WIDTH - x - label.length() * 8));
                 if (link != null){
                     tile = tile.clickEvent(link.click()).hoverEvent(Component.text(link.label()));
                 }
