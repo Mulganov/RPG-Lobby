@@ -535,6 +535,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 return;
             }
             if (page == null || page.buttons() == null){
+                player.closeDialog();
                 player.sendMessage("Магазин недоступен. Проверь покупку через /donate.");
                 return;
             }

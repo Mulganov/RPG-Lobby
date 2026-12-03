@@ -17,6 +17,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -69,23 +70,23 @@ final class DonateBook {
 
     private void render(JavaPlugin plugin, Player player, Page page, Consumer<Map<String, String>> select, int index){
         int current = ++generation;
-        List<Entry> entries = new ArrayList<>();
-        for (Button button: page.buttons()){
+        int spreads = Math.max(1, (page.buttons().size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int start = index * PAGE_SIZE;
+        List<Entry> visible = new ArrayList<>();
+        for (Button button: page.buttons().subList(start, Math.min(start + PAGE_SIZE, page.buttons().size()))){
             ClickEvent click;
             if (button.url() != null){
                 click = ClickEvent.openUrl(button.url());
             }else{
                 Map<String, String> input = button.buy() == null ? Map.of("page", button.page())
                         : Map.of("buy", button.buy(), "request", button.request());
-                click = action(plugin, player, current, () -> select.accept(input));
+                click = action(plugin, player, current, "Назад".equals(button.label()) || "home".equals(button.page()), () -> select.accept(input));
             }
-            entries.add(new Entry(button.label(), click));
+            visible.add(new Entry(button.label(), click));
         }
-        int spreads = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
-        List<Entry> visible = entries.subList(index * PAGE_SIZE, Math.min(entries.size(), (index + 1) * PAGE_SIZE));
-        Entry prev = index == 0 ? null : new Entry("← Назад", action(plugin, player, current,
+        Entry prev = index == 0 ? null : new Entry("← Назад", action(plugin, player, current, true,
                 () -> render(plugin, player, page, select, index - 1)));
-        Entry next = index + 1 >= spreads ? null : new Entry("Дальше →", action(plugin, player, current,
+        Entry next = index + 1 >= spreads ? null : new Entry("Дальше →", action(plugin, player, current, false,
                 () -> render(plugin, player, page, select, index + 1)));
         List<DialogBody> body = new ArrayList<>();
         List<ActionButton> buttons = new ArrayList<>();
@@ -111,13 +112,23 @@ final class DonateBook {
             body.add(DialogBody.plainMessage(Component.text("Покупки за платину доступны в основном лобби и PROD BuildBorn."), 300));
         }
         DialogBase base = DialogBase.builder(Component.text("Магазин BuildBorn", NamedTextColor.GOLD))
-                .pause(false).body(body).build();
-        ActionButton close = ActionButton.create(Component.text("Закрыть книгу"), null, 110, null);
+                .pause(false).afterAction(DialogBase.DialogAfterAction.NONE).body(body).build();
+        ClickEvent exit = ClickEvent.callback(audience -> {
+            if (audience == player){
+                player.getScheduler().run(plugin, task -> {
+                    if (generation == current){
+                        generation++;
+                        player.closeDialog();
+                    }
+                }, null);
+            }
+        }, options -> options.uses(1).lifetime(Duration.ofMinutes(5)));
+        ActionButton close = ActionButton.create(Component.text("Закрыть книгу"), null, 110, DialogAction.staticAction(exit));
         player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(buttons.isEmpty()
                 ? DialogType.notice(close) : DialogType.multiAction(buttons).columns(2).exitAction(close).build())));
     }
 
-    private ClickEvent action(JavaPlugin plugin, Player player, int current, Runnable go){
+    private ClickEvent action(JavaPlugin plugin, Player player, int current, boolean backward, Runnable go){
         return ClickEvent.callback(audience -> {
             if (audience != player){
                 return;
@@ -133,25 +144,24 @@ final class DonateBook {
                     return;
                 }
                 for (int frame = 1; frame <= 3; frame++){
-                    final int image = frame;
+                    final int image = backward ? 4 - frame : frame;
                     player.getScheduler().runDelayed(plugin, tick -> {
                         if (generation == turn){
                             DialogBase base = DialogBase.builder(Component.text("Магазин BuildBorn"))
-                                    .pause(false).canCloseWithEscape(false)
+                                    .pause(false).canCloseWithEscape(true)
                                     .body(List.of(DialogBody.plainMessage(spread(null, List.of(), null, null, 0, image), 325))).build();
                             player.showDialog(Dialog.create(builder -> builder.empty().base(base)
-                                    .type(DialogType.notice(ActionButton.create(Component.text("…"), null, 30, null)))));
+                                    .type(DialogType.notice(ActionButton.create(Component.text("Закрыть"), null, 100, null)))));
                         }
                     }, null, frame);
                 }
                 player.getScheduler().runDelayed(plugin, tick -> {
                     if (generation == turn){
-                        player.closeDialog();
                         go.run();
                     }
                 }, null, 4L);
             }, null);
-        });
+        }, options -> options.uses(1).lifetime(Duration.ofMinutes(5)));
     }
 
     private static ActionButton button(Entry entry){
