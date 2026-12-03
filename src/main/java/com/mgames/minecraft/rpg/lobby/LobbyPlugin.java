@@ -77,7 +77,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static final int PLATFORM_RADIUS = 16;
     private static final int SPAWN_Y = 65;
     private static final int MAX_MENU_SIZE = 54;
-    private static final int PAGE_SIZE = 45;
+    private static final int PAGE_SIZE = 44;
+    private static final NamespacedKey GUI_SCALE = new NamespacedKey("rpg_lobby", "gui_scale");
 
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final long startedAt = System.currentTimeMillis();
@@ -414,9 +415,18 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        if (menu.modes().size() > MAX_MENU_SIZE && slot >= PAGE_SIZE){
+        if (slot == 0){
+            onPlayer(player, session, () -> {
+                if (session.menu == menu){
+                    player.closeInventory();
+                    showScalePicker(player, session);
+                }
+            });
+            return;
+        }
+        if (menu.modes().size() >= MAX_MENU_SIZE && slot > PAGE_SIZE){
             int page = menu.page();
-            if (slot == PAGE_SIZE && page > 0){
+            if (slot == PAGE_SIZE + 1 && page > 0){
                 changePage(player, session, menu, page - 1);
             }else if (slot == MAX_MENU_SIZE - 1 && (page + 1) * PAGE_SIZE < menu.modes().size()){
                 changePage(player, session, menu, page + 1);
@@ -424,7 +434,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        int index = menu.page() * PAGE_SIZE + slot;
+        int index = menu.page() * PAGE_SIZE + slot - 1;
         if (index >= menu.modes().size()){
             return;
         }
@@ -438,6 +448,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         complete(player, session, api.ticket(player, session.token, mode.serverId()), response -> {
             if (response != null && response.ticket() != null && response.host() != null
                     && !response.host().isBlank() && response.port() > 0 && response.port() <= 65535){
+                player.storeCookie(GUI_SCALE, new byte[]{(byte) guiScale(player)});
                 player.storeCookie(TICKET_COOKIE, response.ticket().getBytes(StandardCharsets.US_ASCII));
                 player.transfer(response.host(), response.port());
             }else if (response != null && "invalid_session".equals(response.error())){
@@ -639,18 +650,47 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         session.token = token;
         refreshSidebar(player, session);
         player.storeCookie(SESSION_COOKIE, token.getBytes(StandardCharsets.US_ASCII));
-        openModes(player, session);
+        if (player.getPersistentDataContainer().has(GUI_SCALE, PersistentDataType.INTEGER)){
+            openModes(player, session);
+        }else{
+            showScalePicker(player, session);
+        }
+    }
+
+    private int guiScale(Player player){
+        return player.getPersistentDataContainer().getOrDefault(GUI_SCALE, PersistentDataType.INTEGER, 2);
+    }
+
+    private void showScalePicker(Player player, Session session){
+        int current = guiScale(player);
+        List<ActionButton> choices = new ArrayList<>();
+        for (int i = 1; i <= 4; i++){
+            int scale = i;
+            Component label = Component.text(Integer.toString(scale),
+                    scale == current ? NamedTextColor.GREEN : NamedTextColor.WHITE);
+            choices.add(ActionButton.builder(label).width(56)
+                    .action(DialogAction.customClick((view, audience) -> {
+                        if (audience == player){
+                            onPlayer(player, session, () -> {
+                                if (session.token != null && !session.busy){
+                                    player.getPersistentDataContainer().set(GUI_SCALE, PersistentDataType.INTEGER, scale);
+                                    openModes(player, session);
+                                }
+                            });
+                        }
+                    }, ClickCallback.Options.builder().uses(1).build())).build());
+        }
+        player.showDialog(Dialog.create(builder -> builder.empty()
+                .base(DialogBase.builder(Component.text("Размер интерфейса"))
+                        .body(List.of(DialogBody.plainMessage(Component.text("Выбери масштаб из настроек Minecraft."), 170)))
+                        .build())
+                .type(DialogType.multiAction(choices, null, 2))));
     }
 
     private void openModes(Player player, Session session){
         complete(player, session, api.modes(player, session.token), response -> {
             if (response != null && response.modes() != null){
-                if (response.modes().isEmpty()){
-                    closeModes(player, session);
-                    player.sendMessage("Список режимов пока пуст.");
-                }else{
-                    showModes(player, session, response.modes(), 0);
-                }
+                showModes(player, session, response.modes(), 0);
             }else if (response != null && "invalid_session".equals(response.error())){
                 endSession(player, session);
             }else{
@@ -660,19 +700,22 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void showModes(Player player, Session session, List<LobbyApi.Mode> modes, int page){
-        boolean paged = modes.size() > MAX_MENU_SIZE;
-        int size = paged ? MAX_MENU_SIZE : ((modes.size() + 8) / 9) * 9;
+        boolean paged = modes.size() >= MAX_MENU_SIZE;
+        int size = paged ? MAX_MENU_SIZE : ((modes.size() + 9) / 9) * 9;
         int first = page * PAGE_SIZE;
         int end = paged ? Math.min(first + PAGE_SIZE, modes.size()) : modes.size();
         Inventory menu = Bukkit.createInventory(null, size, Component.text("Игровые режимы"));
+        ItemStack settings = new ItemStack(Material.COMPARATOR);
+        settings.editMeta(meta -> meta.displayName(Component.text("Настроить размер · " + guiScale(player))));
+        menu.setItem(0, settings);
         for (int index = first; index < end; index++){
-            menu.setItem(index - first, modeIcon(modes.get(index)));
+            menu.setItem(index - first + 1, modeIcon(modes.get(index)));
         }
 
         if (page > 0){
             ItemStack previous = new ItemStack(Material.ARROW);
             previous.editMeta(meta -> meta.displayName(Component.text("Предыдущая страница")));
-            menu.setItem(PAGE_SIZE, previous);
+            menu.setItem(PAGE_SIZE + 1, previous);
         }
         if (end < modes.size()){
             ItemStack next = new ItemStack(Material.ARROW);
