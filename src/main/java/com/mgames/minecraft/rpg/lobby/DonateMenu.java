@@ -42,13 +42,23 @@ final class DonateMenu {
     private static final Key WIDE_FONT = Key.key("bb_store", "merchant_wide");
     private static final Key TITLE_FONT = Key.key("bb_store", "merchant_title");
     private static final Key PRICE_FONT = Key.key("bb_store", "merchant_price");
+    private static final Key BUTTON_FONT = Key.key("bb_store", "merchant_button");
+    private static final Key BUTTON_WIDE_FONT = Key.key("bb_store", "merchant_button_wide");
+    private static final Key BUTTON_PRICE_FONT = Key.key("bb_store", "merchant_button_price");
+    private static final Key COMPACT_PRICE_FONT = Key.key("bb_store", "merchant_compact_price");
+    private static final Key COMPACT_ROW_FONT = Key.key("bb_store", "merchant_compact_row");
+    private static final Key COMPACT_ROW_TINY_FONT = Key.key("bb_store", "merchant_compact_row_tiny");
     private static final TextColor CREAM = TextColor.color(0xffeacd);
     private static final TextColor DARK = TextColor.color(0x321a0d);
     private static final TextColor MUTED = TextColor.color(0x765c40);
     private static final int[] BOOK_WIDTHS = {480, 400, 308};
     private static final int[] TAB_EDGES = {157, 397, 690, 846, 1032, 1265, 1517};
     private static final int PAGE_SIZE = 3;
-    private static final int PLATINUM = 0xf280;
+    private static final int PLATINUM = 0xf284;
+    private static final int PLATINUM_ROW = 0xf285;
+    private static final int PLATINUM_COMPACT_ROW = 0xf286;
+    private static final int PLATINUM_WIDTH = 16;
+    private static final int PLATINUM_SPACE = PLATINUM_WIDTH + 3;
     private static final int BOUNDS = 0xf281;
 
     private int layout;
@@ -208,6 +218,8 @@ final class DonateMenu {
         int step = wide ? 6 : 5;
         Key listFont = layout == 2 ? TINY_FONT : textFont;
         int listStep = layout == 2 ? 4 : step;
+        Key rowFont = wide ? WIDE_FONT : layout == 2 ? COMPACT_ROW_TINY_FONT : COMPACT_ROW_FONT;
+        int rowPlatinum = wide ? PLATINUM_ROW : PLATINUM_COMPACT_ROW;
 
         Offer selected = menu.selected();
         boolean paid = menu.paid();
@@ -278,13 +290,13 @@ final class DonateMenu {
                 int balanceLeft = at(width, 800);
                 int balanceRight = topUpLeft - 7;
                 String title = "Платина " + balance;
-                if (labelWidth(title, step) + 15 > balanceRight - balanceLeft){
+                if (labelWidth(title, step) + PLATINUM_SPACE > balanceRight - balanceLeft){
                     title = balance;
                 }
-                currency(line, title, balanceLeft, balanceRight, textFont, step, CREAM, true);
+                currency(line, title, balanceLeft, balanceRight, textFont, step, CREAM, true, PLATINUM_ROW);
                 if (topUp != null){
                     bitmap(line, 0xf250 + layout * 2, topUpLeft, topUpRight - topUpLeft);
-                    label(line, "Пополнить", topUpLeft + 2, topUpRight - 2, textFont, step, true, CREAM);
+                    label(line, "Пополнить", topUpLeft + 2, topUpRight - 2, wide ? BUTTON_WIDE_FONT : BUTTON_FONT, step, true, CREAM);
                 }
             }
             if (lineIndex >= tabRow - 1 && lineIndex <= tabRow + 1){
@@ -311,15 +323,16 @@ final class DonateMenu {
                     bitmap(line, 0xf260 + row.icon(), left + 4, 23);
                     int separator = at(width, 654);
                     if (row.price() == null){
-                        label(line, row.title(), left + 31, leftEnd - 3, listFont, listStep, false, DARK);
+                        label(line, row.title(), left + 31, leftEnd - 3, rowFont, listStep, false, DARK);
                     }else{
                         String amount = number(row.price());
                         int labelEnd = separator - 7;
-                        if (labelWidth(amount, 5) + 15 > leftEnd - separator){
-                            labelEnd = Math.min(labelEnd, leftEnd - labelWidth(amount, 5) - 20);
+                        if (labelWidth(amount, 5) + PLATINUM_SPACE > leftEnd - separator){
+                            labelEnd = Math.min(labelEnd, leftEnd - labelWidth(amount, 5) - PLATINUM_SPACE - 10);
                         }
-                        label(line, row.title(), left + 31, labelEnd, listFont, listStep, false, DARK);
-                        currency(line, amount, Math.max(labelEnd + 6, left + 32), leftEnd - 5, LABEL_FONT, 5, DARK, false);
+                        label(line, row.title(), left + 31, labelEnd, rowFont, listStep, false, DARK);
+                        currency(line, amount, Math.max(labelEnd + 6, left + 32), leftEnd - 5,
+                                wide ? LABEL_FONT : COMPACT_PRICE_FONT, 5, DARK, false, rowPlatinum);
                     }
                 }
             }
@@ -334,10 +347,11 @@ final class DonateMenu {
                         wide ? 7 : 5, true, DARK);
             }
             if (confirming && selected != null && lineIndex == titleRow + 1){
-                currency(line, "Цена " + number(selected.price()), right, rightEnd, textFont, step, DARK, false);
+                currency(line, "Цена " + number(selected.price()), right, rightEnd, textFont, step, DARK, false, PLATINUM_ROW);
             }
             if (confirming && selected != null && lineIndex == titleRow + 2){
-                currency(line, "Остаток " + number(page.platinum() - selected.price()), right, rightEnd, LABEL_FONT, 5, DARK, false);
+                currency(line, "Остаток " + number(page.platinum() - selected.price()), right, rightEnd,
+                        LABEL_FONT, 5, DARK, false, PLATINUM_ROW);
             }
             if (lineIndex >= buyRow - 1 && lineIndex <= buyRow + 1 && purchase != null){
                 hit(line, buyLeft, buyRight, purchase.click(), purchase.label());
@@ -346,13 +360,13 @@ final class DonateMenu {
                 if (purchase != null){
                     bitmap(line, 0xf248 + layout, buyLeft, buyRight - buyLeft);
                     if (!confirming && !paid){
-                        currency(line, purchase.label(), buyLeft + 3, buyRight - 3, wide ? PRICE_FONT : LABEL_FONT,
-                                wide ? 7 : 5, CREAM, false);
+                        currency(line, purchase.label(), buyLeft + 3, buyRight - 3, wide ? BUTTON_PRICE_FONT : COMPACT_PRICE_FONT,
+                                wide ? 7 : 5, CREAM, false, wide ? PLATINUM : PLATINUM_COMPACT_ROW);
                     }else{
-                        label(line, purchase.label(), buyLeft, buyRight, textFont, step, true, CREAM);
+                        label(line, purchase.label(), buyLeft, buyRight, wide ? BUTTON_WIDE_FONT : COMPACT_PRICE_FONT, step, true, CREAM);
                     }
                 }else if (selected != null && !paid && !confirming){
-                    currency(line, number(selected.price()), buyLeft, buyRight, textFont, step, DARK, false);
+                    currency(line, number(selected.price()), buyLeft, buyRight, textFont, step, DARK, false, PLATINUM_ROW);
                 }
             }
 
@@ -371,7 +385,7 @@ final class DonateMenu {
             if (lineIndex == footerRow){
                 if (site != null){
                     bitmap(line, 0xf251 + layout * 2, siteLeft, siteRight - siteLeft);
-                    label(line, site.label(), siteLeft, siteRight, LABEL_FONT, 5, true, CREAM);
+                    label(line, site.label(), siteLeft, siteRight, BUTTON_FONT, 5, true, CREAM);
                 }
                 if (pending != null && !confirming && !paid){
                     bookControl(line, pending, pending.label(), right, rightEnd);
@@ -442,21 +456,21 @@ final class DonateMenu {
     }
 
     private static void currency(TextComponent.Builder line, String value, int left, int right,
-                                 Key font, int step, TextColor color, boolean iconFirst){
+                                 Key font, int step, TextColor color, boolean iconFirst, int icon){
         int valueWidth = labelWidth(value, step);
-        if (valueWidth + 14 > right - left){
-            font = LABEL_FONT;
+        if (step > 5 && valueWidth + PLATINUM_SPACE > right - left){
+            font = font.equals(BUTTON_PRICE_FONT) ? BUTTON_FONT : LABEL_FONT;
             step = 5;
         }
-        String text = fitLabel(value, right - left - 14, step);
+        String text = fitLabel(value, right - left - PLATINUM_SPACE, step);
         valueWidth = labelWidth(text, step);
-        int x = left + (right - left - valueWidth - 14) / 2;
+        int x = left + (right - left - valueWidth - PLATINUM_SPACE) / 2;
         if (iconFirst){
-            bitmap(line, PLATINUM, x, 11);
-            label(line, text, x + 14, right, font, step, false, color);
+            bitmap(line, icon, x, PLATINUM_WIDTH);
+            label(line, text, x + PLATINUM_SPACE, right, font, step, false, color);
         }else{
             label(line, text, x, x + valueWidth, font, step, false, color);
-            bitmap(line, PLATINUM, x + valueWidth + 3, 11);
+            bitmap(line, icon, x + valueWidth + 3, PLATINUM_WIDTH);
         }
     }
 
