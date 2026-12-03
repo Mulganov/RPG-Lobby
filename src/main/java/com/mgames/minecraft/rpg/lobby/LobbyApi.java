@@ -37,8 +37,8 @@ final class LobbyApi {
         }
     }
 
-    URI donateBookPack(){
-        return URI.create(baseUrl + "/assets/donate-book-v2.zip");
+    URI donateMenuPack(){
+        return URI.create(baseUrl + "/assets/donate-menu.zip");
     }
 
     CompletableFuture<Response> account(Player player){
@@ -88,12 +88,12 @@ final class LobbyApi {
         return post("sidebar", body);
     }
 
-    CompletableFuture<DonateBook.Page> store(Player player, String session, Map<String, String> input){
+    CompletableFuture<DonateMenu.Page> store(Player player, String session, Map<String, String> input){
         Map<String, String> body = playerInput(player);
         body.putAll(input);
         body.put("session", session);
         return send("store", body).thenApply(http -> http.statusCode() == 200
-                ? GSON.fromJson(http.body(), DonateBook.Page.class) : null);
+                ? GSON.fromJson(http.body(), DonateMenu.Page.class) : null);
     }
 
     private Map<String, String> playerInput(Player player){
