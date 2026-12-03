@@ -38,7 +38,7 @@ final class LobbyApi {
     }
 
     URI donateMenuPack(){
-        return URI.create(baseUrl + "/assets/donate-menu.zip");
+        return URI.create(baseUrl + "/assets/donate-storefront.zip");
     }
 
     CompletableFuture<Response> account(Player player){

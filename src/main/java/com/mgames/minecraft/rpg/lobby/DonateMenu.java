@@ -29,24 +29,32 @@ final class DonateMenu {
     record Button(String label, String url, String page, String buy, String request) {}
     record Order(String id, String key) {}
     record Offer(String key, String label, int price) {}
-    record Menu(List<Button> tabs, String active, List<Offer> offers, Offer selected, Button quote, boolean paid) {}
+    record Menu(List<Button> tabs, String active, List<Offer> offers, Offer selected, Button quote, boolean paid, int version) {}
     record Page(String title, String site, long platinum, String message, boolean purchases, Order pending,
                 List<Button> buttons, String page, Menu menu) {}
 
     private record Entry(String label, ClickEvent click) {}
     private record Cell(String label, String price, ClickEvent click, int style, int width) {}
 
-    private static final Key FONT = Key.key("bb_store", "menu");
+    private static final Key FONT = Key.key("bb_store", "storefront");
     private static final TextColor INK = TextColor.color(0x29291f);
-    private static final int HALF = 192;
-    private static final int TAB = 128;
-    private static final int WIDTH = HALF * 2 + 9;
+    private static final int CHAR_WIDTH = 6;
+    private static final int LEFT = 188;
+    private static final int RIGHT = 212;
+    private static final int PANEL_WIDTH = LEFT + RIGHT;
+    private static final int WIDTH = PANEL_WIDTH + 9;
+    private static final int[] TAB_WIDTHS = {52, 86, 36, 48, 80, 98};
+    private static final int[] TILE_WIDTHS = {PANEL_WIDTH, LEFT, RIGHT, 52, 86, 36, 48, 80, 98, 94, 132, 140, 128};
     private static final int LIST_SIZE = 3;
-    private static final int FRAME = 0;
+    private static final int HEADER = 0;
     private static final int SURFACE = 1;
     private static final int BUTTON = 2;
     private static final int SELECTED = 3;
     private static final int GOLD = 4;
+    private static final int OFFER = 5;
+    private static final int OFFER_SELECTED = 6;
+    private static final int DETAIL = 7;
+    private static final int FOOTER = 8;
 
     private int generation;
 
@@ -71,7 +79,8 @@ final class DonateMenu {
             return;
         }
 
-        render(plugin, player, page, screen, index, select, Boolean.TRUE.equals(ready), false);
+        render(plugin, player, page, screen, index, select,
+                Boolean.TRUE.equals(ready) && page.menu() != null && page.menu().version() >= 2, false);
     }
 
     private void render(JavaPlugin plugin, Player player, Page page, String screen, int index,
@@ -80,7 +89,8 @@ final class DonateMenu {
         Menu menu = page.menu();
         List<DialogBody> body = new ArrayList<>();
         List<ActionButton> actions = new ArrayList<>();
-        boolean topUpShown = false;
+        boolean topUpShown = illustrated;
+        boolean pendingShown = illustrated;
         if (menu != null && illustrated){
             body.add(DialogBody.plainMessage(draw(plugin, player, page, screen, index, select, current, confirming), WIDTH));
             for (int i = 6; i < menu.tabs().size(); i++){
@@ -111,6 +121,7 @@ final class DonateMenu {
                     }else{
                         actions.add(button(entry(plugin, player, item, current, select, 0)));
                         topUpShown |= page.site() != null && (page.site() + "/shop#platinum").equals(item.url());
+                        pendingShown |= "claim".equals(item.page()) || "delivery".equals(item.page());
                     }
                 }
                 if (start > 0){
@@ -133,16 +144,16 @@ final class DonateMenu {
         if (!confirming && !topUpShown && page.site() != null && page.site().startsWith("https://")){
             actions.add(button(new Entry("Пополнить платину ↗", ClickEvent.openUrl(page.site() + "/shop#platinum"))));
         }
-        if (page.pending() != null){
-            boolean lobby = plugin.getName().equalsIgnoreCase("RPG-Lobby");
+        if (page.pending() != null && !pendingShown){
+            boolean lobby = "RPG-Lobby".equalsIgnoreCase(plugin.getName());
             actions.add(button(new Entry(lobby ? "Где забрать покупку" : "Забрать покупку",
                     callback(plugin, player, current, () -> select.accept(Map.of("page", lobby ? "delivery" : "claim"), 0)))));
         }
-        if (!confirming){
+        if (!confirming && !illustrated){
             actions.add(button(new Entry("Обновить", callback(plugin, player, current,
                     () -> select.accept(Map.of("page", screen), index)))));
         }
-        DialogBase base = DialogBase.builder(Component.text("Магазин BuildBorn"))
+        DialogBase base = DialogBase.builder(Component.text(illustrated ? "BuildBorn" : "Магазин BuildBorn"))
                 .pause(false).afterAction(DialogBase.DialogAfterAction.NONE).body(body).build();
         ActionButton close = button(new Entry("Закрыть", callback(plugin, player, current, player::closeDialog)));
         player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(actions.isEmpty()
@@ -157,117 +168,132 @@ final class DonateMenu {
         int maxIndex = Math.max(0, (offers.size() - 1) / LIST_SIZE);
         int offset = Math.clamp(index, 0, maxIndex);
         int start = offset * LIST_SIZE;
-        boolean links = offers.isEmpty() && !screen.equals("home");
-        List<Button> extra = links ? page.buttons() : List.of();
-        ClickEvent back = callback(plugin, player, current,
-                () -> render(plugin, player, page, screen, offset, select, true, false));
-        ClickEvent nextState = null;
-        String action = "";
+        List<Button> links = offers.isEmpty() && !screen.equals("home") ? page.buttons() : List.of();
+        String productPage = selected == null ? screen : "product/" + selected.key();
+        boolean canBuy = selected != null && menu.quote() != null && page.platinum() >= selected.price();
+        Entry purchase = null;
+
         if (menu.paid()){
-            action = "К товарам";
-            nextState = callback(plugin, player, current, () -> select.accept(Map.of("page", menu.active()), offset));
-        }else if (selected != null && menu.quote() != null){
-            if (page.platinum() >= selected.price()){
-                if (confirming){
-                    action = "Подтвердить";
-                    nextState = entry(plugin, player, menu.quote(), current, select, offset, screen, null).click();
-                }else{
-                    action = "Купить за " + number(selected.price()) + " пл.";
-                    nextState = callback(plugin, player, current,
-                            () -> render(plugin, player, page, screen, offset, select, true, true));
-                }
-            }else{
-                action = "Недостаточно платины";
-            }
+            boolean pending = page.pending() != null;
+            boolean lobby = "RPG-Lobby".equalsIgnoreCase(plugin.getName());
+            String destination = pending ? (lobby ? "delivery" : "claim") : menu.active();
+            String label = pending ? (lobby ? "Где забрать" : "Забрать покупку") : "К товарам";
+            purchase = new Entry(label, callback(plugin, player, current,
+                    () -> select.accept(Map.of("page", destination), 0)));
+        }else if (canBuy){
+            purchase = confirming ? entry(plugin, player, menu.quote(), current, select, offset, productPage, "Подтвердить")
+                    : new Entry("Купить за " + number(selected.price()) + " пл.", callback(plugin, player, current,
+                    () -> render(plugin, player, page, productPage, offset, select, true, true)));
+        }
+
+        Entry previous = offset == 0 ? null : new Entry("← Назад", callback(plugin, player, current,
+                () -> render(plugin, player, page, screen, offset - 1, select, true, false)));
+        Entry next = offset >= maxIndex ? null : new Entry("Дальше →", callback(plugin, player, current,
+                () -> render(plugin, player, page, screen, offset + 1, select, true, false)));
+        Entry back = new Entry("Назад", callback(plugin, player, current,
+                () -> render(plugin, player, page, screen, offset, select, true, false)));
+        Entry refresh = new Entry("Обновить", callback(plugin, player, current,
+                () -> select.accept(Map.of("page", screen), offset)));
+        Entry topUp = page.site() != null && page.site().startsWith("https://")
+                ? new Entry("Пополнить платину ↗", ClickEvent.openUrl(page.site() + "/shop#platinum")) : null;
+        Entry pending = null;
+        if (page.pending() != null && !menu.paid()){
+            boolean lobby = "RPG-Lobby".equalsIgnoreCase(plugin.getName());
+            pending = new Entry(lobby ? "Где забрать" : "Забрать покупку", callback(plugin, player, current,
+                    () -> select.accept(Map.of("page", lobby ? "delivery" : "claim"), 0)));
+        }else if (page.site() != null && page.site().startsWith("https://")){
+            pending = new Entry("На сайт ↗", ClickEvent.openUrl(page.site() + "/shop"));
         }
 
         TextComponent.Builder view = Component.text().font(FONT).shadowColor(ShadowColor.none());
-        for (int row = 0; row < 23; row++){
+        for (int row = 0; row < 24; row++){
             if (row > 0){
                 view.append(Component.newline());
             }
-            if (row >= 3 && row < 9){
-                for (int column = 0; column < 3; column++){
-                    int tabIndex = (row - 3) / 3 * 3 + column;
-                    Button tab = tabIndex < menu.tabs().size() ? menu.tabs().get(tabIndex) : null;
-                    int slice = (row - 3) % 3;
-                    int style = tab == null ? SURFACE : java.util.Objects.equals(menu.active(), tab.page()) ? SELECTED : BUTTON;
-                    ClickEvent click = tab == null ? null : entry(plugin, player, tab, current, select, 0).click();
-                    append(view, new Cell(tab != null && slice == 1 ? tab.label() : "", "", click, style, TAB), slice);
-                }
-                continue;
-            }
+            int slice = row % 3;
             if (row < 3){
-                append(view, new Cell(row == 1 ? "Магазин BuildBorn" : "", "", null, FRAME, HALF), row);
-                append(view, new Cell(row == 1 ? "Платина · " + number(page.platinum()) : "", "", null, FRAME, HALF), row);
-                continue;
-            }
-            if (row < 18){
-                int slot = (row - 9) / 3;
-                int slice = (row - 9) % 3;
-                if (links && slot < extra.size()){
-                    Entry link = entry(plugin, player, extra.get(slot), current, select, 0);
-                    append(view, new Cell(slice == 1 ? link.label() : "", "", link.click(), BUTTON, HALF), slice);
-                }else if (start + slot < offers.size()){
+                append(view, new Cell(slice == 1 ? "Магазин BuildBorn" : "", slice == 1 ? "Платина · " + number(page.platinum()) : "",
+                        null, HEADER, PANEL_WIDTH), slice);
+            }else if (row < 6){
+                for (int i = 0; i < TAB_WIDTHS.length; i++){
+                    Button tab = i < menu.tabs().size() ? menu.tabs().get(i) : null;
+                    Entry tabEntry = tab == null ? null : entry(plugin, player, tab, current, select, 0);
+                    int style = tab == null ? SURFACE : java.util.Objects.equals(tab.page(), menu.active()) ? SELECTED : BUTTON;
+                    append(view, cell(tabEntry, style, TAB_WIDTHS[i], slice), slice);
+                }
+            }else if (row < 18){
+                int slot = (row - 6) / 4;
+                int line = (row - 6) % 4;
+                if (line < 3 && start + slot < offers.size()){
                     Offer offer = offers.get(start + slot);
                     ClickEvent pick = callback(plugin, player, current,
                             () -> select.accept(Map.of("page", "product/" + offer.key()), offset));
-                    int style = selected != null && selected.key().equals(offer.key()) ? SELECTED : BUTTON;
-                    append(view, new Cell(slice == 1 ? offer.label() : "", slice == 1 ? number(offer.price()) + " пл." : "",
-                            pick, style, HALF), slice);
+                    int style = selected != null && selected.key().equals(offer.key()) ? OFFER_SELECTED : OFFER;
+                    append(view, new Cell(line == 1 ? offer.label() : "", line == 1 ? number(offer.price()) + " пл." : "",
+                            pick, style, LEFT), line);
+                }else if (line < 3 && slot < links.size()){
+                    append(view, cell(entry(plugin, player, links.get(slot), current, select, 0), BUTTON, LEFT, line), line);
                 }else{
-                    append(view, new Cell("", "", null, SURFACE, HALF), slice);
+                    append(view, new Cell("", "", null, SURFACE, LEFT), slice);
                 }
 
-                String detail = switch (row){
-                    case 10 -> menu.paid() ? "Покупка оплачена" : confirming ? "Подтвердить покупку"
-                            : selected == null ? (links ? page.title() : "Выбери товар") : selected.label();
-                    case 11, 12, 13 -> selected != null && !confirming && !menu.paid()
-                            ? icon(selected, row - 11) : row != 13 || selected == null ? "" : confirming
-                            ? "Цена · " + number(selected.price()) + " пл." : menu.paid() ? selected.label() : "";
-                    case 15 -> confirming && selected != null ? "Остаток · " + number(page.platinum() - selected.price()) + " пл." : "";
-                    default -> "";
-                };
-                append(view, new Cell(detail, "", null, SURFACE, HALF), slice);
-                continue;
-            }
-            if (row < 21){
-                int slice = row - 18;
-                Entry navigation = null;
-                if (confirming && slice == 1){
-                    navigation = new Entry("Назад", back);
-                }else if (!confirming && slice == 0 && offset > 0){
-                    navigation = new Entry("← Назад", callback(plugin, player, current,
-                            () -> render(plugin, player, page, screen, offset - 1, select, true, false)));
-                }else if (!confirming && slice == 2 && offset < maxIndex){
-                    navigation = new Entry("Дальше →", callback(plugin, player, current,
-                            () -> render(plugin, player, page, screen, offset + 1, select, true, false)));
+                String detail = "";
+                if (selected != null && !confirming && !menu.paid() && row >= 6 && row < 11){
+                    detail = icon(selected, row - 6);
+                }else if (row == 11){
+                    detail = menu.paid() ? "Покупка оплачена" : confirming ? "Подтвердить покупку"
+                            : selected == null ? (links.isEmpty() ? "Выбери товар" : page.title()) : selected.label();
+                }else if (row == 13 && selected != null && (confirming || menu.paid())){
+                    detail = selected.label();
+                }else if (row == 15 && confirming && selected != null){
+                    detail = "Цена · " + number(selected.price()) + " пл.";
+                }else if (row == 17 && confirming && selected != null){
+                    detail = "Остаток · " + number(page.platinum() - selected.price()) + " пл.";
+                }else if (row == 15 && selected != null && !menu.paid() && menu.quote() == null){
+                    detail = "Цена · " + number(selected.price()) + " пл.";
+                }else if (row == 17 && selected != null && !menu.paid() && !confirming && menu.quote() != null && !canBuy){
+                    detail = "Недостаточно платины";
                 }
-                append(view, new Cell(navigation == null ? "" : navigation.label(),
-                        "", navigation == null ? null : navigation.click(), SURFACE, HALF), slice);
-                append(view, new Cell(slice == 1 ? action : "", "", nextState, nextState == null ? SURFACE : GOLD, HALF), slice);
-                continue;
+                append(view, new Cell(detail, "", null, DETAIL, RIGHT), slice);
+            }else if (row < 21){
+                append(view, cell(confirming ? back : previous, BUTTON, LEFT / 2, slice), slice);
+                append(view, cell(confirming ? null : next, BUTTON, LEFT / 2, slice), slice);
+                append(view, cell(purchase, confirming ? SELECTED : GOLD, RIGHT, slice), slice);
+            }else{
+                append(view, cell(refresh, FOOTER, 132, slice), slice);
+                append(view, cell(topUp, FOOTER, 140, slice), slice);
+                append(view, cell(pending, FOOTER, 128, slice), slice);
             }
-            append(view, new Cell("", "", null, row == 22 ? FRAME : SURFACE, HALF), 1);
-            append(view, new Cell("", "", null, row == 22 ? FRAME : SURFACE, HALF), 1);
+
+            // The widget measures its height at the final line width. Keep that width
+            // at least as large as the furthest point reached before any reverse shift.
+            view.append(shift(1));
         }
         return view.build();
     }
 
+    private static Cell cell(Entry entry, int style, int width, int slice){
+        return new Cell(entry != null && slice == 1 ? entry.label() : "", "",
+                entry == null ? null : entry.click(), entry == null && style != FOOTER ? SURFACE : style, width);
+    }
+
     private static void append(TextComponent.Builder view, Cell cell, int slice){
         int width = cell.width();
-        int tile = 0xe000 + (width == TAB ? 15 : 0) + cell.style() * 3 + slice;
-        String label = fit(cell.label(), (width - 16) / 8 - cell.price().length());
-        int textWidth = label.length() == 1 && label.charAt(0) >= 0xe080 && label.charAt(0) <= 0xe08b
-                ? 25 : label.length() * 8;
-        int start = cell.price().isEmpty() ? (width - textWidth) / 2 : 8;
+        int tile = 0xe000 + widthIndex(width) * 27 + cell.style() * 3 + slice;
+        String price = cell.price();
+        boolean offer = cell.style() == OFFER || cell.style() == OFFER_SELECTED;
+        int priceX = width - 9 - price.length() * CHAR_WIDTH;
+        int maxLabel = price.isEmpty() ? width - 12 : (offer ? Math.min(112, priceX - 12) : priceX - 15);
+        String label = fit(cell.label(), maxLabel / CHAR_WIDTH);
+        boolean icon = label.length() == 1 && label.charAt(0) >= 0xf000 && label.charAt(0) < 0xf014;
+        int textWidth = icon ? 46 : label.length() * CHAR_WIDTH;
+        int start = price.isEmpty() ? (width - textWidth) / 2 : offer ? 9 : 12;
         Component part = Component.text(Character.toString(tile)).append(shift(-(width + 1)))
-                .append(shift(start)).append(Component.text(label, textWidth == 25 ? NamedTextColor.WHITE : INK));
+                .append(shift(start)).append(Component.text(label, icon ? NamedTextColor.WHITE : INK));
         int used = start + textWidth;
-        if (!cell.price().isEmpty()){
-            int right = width - 8 - cell.price().length() * 8;
-            part = part.append(shift(right - used)).append(Component.text(cell.price(), INK));
-            used = right + cell.price().length() * 8;
+        if (!price.isEmpty()){
+            part = part.append(shift(priceX - used)).append(Component.text(price, INK));
+            used = priceX + price.length() * CHAR_WIDTH;
         }
         part = part.append(shift(width - used));
         if (cell.click() != null){
@@ -279,10 +305,19 @@ final class DonateMenu {
         view.append(part);
     }
 
+    private static int widthIndex(int width){
+        for (int i = 0; i < TILE_WIDTHS.length; i++){
+            if (TILE_WIDTHS[i] == width){
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("Unsupported shop tile width: " + width);
+    }
+
     private static String icon(Offer offer, int slice){
         String key = offer.key();
         int kind = key.startsWith("gold_") ? 0 : key.startsWith("dice_") ? 1 : key.startsWith("xp_") ? 2 : 3;
-        return Character.toString(0xe080 + kind * 3 + slice);
+        return Character.toString(0xf000 + kind * 5 + slice);
     }
 
     private static String fit(String text, int limit){
