@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 final class DonateBook {
     record Button(String label, String url, String page, String buy, String request) {}
     record Order(String id, String key) {}
-    record Page(String title, String site, long platinum, String message, boolean purchases, Order pending, List<Button> buttons) {}
+    record Page(String title, String site, String packHash, long platinum, String message, boolean purchases, Order pending, List<Button> buttons) {}
 
     private boolean requested;
     private volatile boolean illustrated;
@@ -34,11 +34,11 @@ final class DonateBook {
 
     void show(JavaPlugin plugin, Player player, Page page, Consumer<Map<String, String>> select){
         int current = ++generation;
-        if (!requested && page.site().startsWith("https://")){
+        if (!requested && page.site().startsWith("https://") && page.packHash() != null){
             requested = true;
             ResourcePackInfo pack = ResourcePackInfo.resourcePackInfo()
-                    .uri(URI.create(page.site() + "/assets/donate-book.zip"))
-                    .hash("3ce560cf44daa0dfeab395feb4879750985e66d6").build();
+                    .uri(URI.create(page.site() + "/assets/donate-book.zip?v=" + page.packHash()))
+                    .hash(page.packHash()).build();
             player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack).replace(false)
                     .required(false).prompt(Component.text("Оформление торговой книги BuildBorn"))
                     .callback((id, status, audience) -> {
@@ -193,10 +193,10 @@ final class DonateBook {
                             }
                             label = (row % 2 == 1 ? text.substring(0, split) : text.substring(split).strip());
                         }
-                    }else if (row == 12){
+                    }else if (row == 11){
                         link = col == 0 ? prev : next;
                         label = link == null ? "" : link.label();
-                    }else if (row == 13){
+                    }else if (row == 12){
                         label = Integer.toString(index * 2 + col + 1);
                     }
                 }
