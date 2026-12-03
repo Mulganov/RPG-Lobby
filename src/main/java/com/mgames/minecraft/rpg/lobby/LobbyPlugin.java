@@ -872,12 +872,22 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         // The vanilla client lays out form controls from the top of the scrollable body.
         // The registration form has an extra input, so it needs less space above it.
         int scale = session.selectedScale == null ? 2 : session.selectedScale;
+        ActionButton resize = ActionButton.builder(Component.text("Настроить размер · " + scale)).width(140)
+                .action(DialogAction.customClick((view, audience) -> {
+                    if (audience == player){
+                        onPlayer(player, session, () -> {
+                            if (session.dialogRevision == revision && !session.busy && session.token == null){
+                                showScalePicker(player, session);
+                            }
+                        });
+                    }
+                }, ClickCallback.Options.builder().uses(1).build())).build();
         int spacerLines = scale >= 3 ? 0 : (register ? 7 : 8);
         List<DialogBody> spacing = spacerLines == 0 ? List.of() : List.of(
                 DialogBody.plainMessage(Component.text(" \n".repeat(spacerLines - 1) + " ")));
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text(title)).body(spacing).inputs(inputs).build())
-                .type(DialogType.multiAction(List.of(submit, close), null, 2))));
+                .type(DialogType.multiAction(List.of(submit, resize), close, 2))));
     }
 
     private static class Session {
