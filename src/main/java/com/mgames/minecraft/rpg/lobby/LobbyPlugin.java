@@ -656,6 +656,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
     private void showScalePicker(Player player, Session session){
         int revision = ++session.dialogRevision;
+
         int current = session.selectedScale == null ? 2 : session.selectedScale;
         List<ActionButton> choices = new ArrayList<>();
         for (int i = 1; i <= 4; i++){
@@ -691,12 +692,94 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         });
                     }
                 }, ClickCallback.Options.builder().uses(1).build())).build();
+        choices.add(calibrationButton(player, session, revision, "Подбор по меткам", () -> {
+
+            showCalibration(player, session, current, 1920);
+            requestStorePack(player, session);
+        }));
         choices.add(help);
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Размер интерфейса"))
                         .body(List.of(DialogBody.plainMessage(Component.text("Выбери то же число, что в настройках графики Minecraft."), 210)))
                         .build())
                 .type(DialogType.multiAction(choices, null, 2))));
+    }
+
+    private ActionButton calibrationButton(Player player, Session session, int revision, String title, Runnable action){
+        return ActionButton.builder(Component.text(title)).width(102)
+                .action(DialogAction.customClick((view, audience) -> {
+                    if (audience == player){
+                        onPlayer(player, session, () -> {
+                            if (session.dialogRevision == revision && !session.busy){
+                                action.run();
+                            }
+                        });
+                    }
+                }, ClickCallback.Options.builder().uses(1).build())).build();
+    }
+
+    private void showCalibration(Player player, Session session, int scale, int width){
+        int revision = ++session.dialogRevision;
+        List<ActionButton> buttons = new ArrayList<>();
+        for (int i = 1; i <= 4; i++){
+            int candidate = i;
+            buttons.add(ActionButton.builder(Component.text(Integer.toString(i),
+                            i == scale ? NamedTextColor.GREEN : NamedTextColor.WHITE)).width(92)
+                    .action(DialogAction.customClick((view, audience) -> {
+                        if (audience != player) return;
+                        String input = view.getText("width");
+                        onPlayer(player, session, () -> {
+                            if (session.dialogRevision != revision || session.busy) return;
+                            if (input == null || !input.matches("[0-9]{3,5}")
+                                    || Integer.parseInt(input) < 320 || Integer.parseInt(input) > 16384){
+                                player.sendMessage("Укажи ширину игровой области от 320 до 16384 пикселей.");
+                                showCalibration(player, session, scale, width);
+                                return;
+                            }
+                            showCalibration(player, session, candidate, Integer.parseInt(input));
+                        });
+                    }, ClickCallback.Options.builder().uses(1).build())).build());
+        }
+        buttons.add(calibrationButton(player, session, revision, "Сохранить · " + scale, () -> {
+
+            session.selectedScale = scale;
+            if (session.token == null){
+                promptLogin(player, session);
+            }else{
+                player.getPersistentDataContainer().set(GUI_SCALE, PersistentDataType.INTEGER, scale);
+                openModes(player, session);
+            }
+        }));
+        buttons.add(calibrationButton(player, session, revision, "Назад", () -> showScalePicker(player, session)));
+        // At the matching client scale the marker centres are half a physical window apart.
+        int distance = Math.round(width / (2f * scale));
+        List<DialogBody> body = new ArrayList<>();
+        body.add(DialogBody.plainMessage(Component.text("Укажи ширину окна игры в пикселях и нажми 1–4. Подбери вариант, где метки стоят на четверти и трёх четвертях ширины окна."), 245));
+        if (distance > 1000){
+            body.add(DialogBody.plainMessage(Component.text("Метки слишком далеко для предпросмотра. Сверь масштаб в настройках Minecraft.")));
+        }else{
+            boolean packed = Boolean.TRUE.equals(session.storePackLoaded);
+            Component marker = packed ? Component.text("\uF280").font(net.kyori.adventure.key.Key.key("bb_store", "merchant_book"))
+                    : Component.text("|", NamedTextColor.AQUA);
+            Component gap = packed ? calibrationSpace(distance - 11)
+                    : Component.text(" ".repeat(Math.max(0, Math.round((distance - 2) / 4f))));
+            body.add(DialogBody.plainMessage(marker.append(gap).append(marker), Math.min(1024, distance + 20)));
+        }
+        player.showDialog(Dialog.create(builder -> builder.empty()
+                .base(DialogBase.builder(Component.text("Калибровка · " + scale))
+                        .body(body).inputs(List.of(DialogInput.text("width", Component.text("Ширина окна, пикс."))
+                                .initial(Integer.toString(width)).maxLength(5).build())).build())
+                .type(DialogType.multiAction(buttons, null, 2))));
+    }
+
+    private Component calibrationSpace(int pixels){
+        StringBuilder spaces = new StringBuilder();
+        while (pixels > 0){
+            int step = Math.min(512, pixels);
+            spaces.append((char) (0xe500 + step));
+            pixels -= step;
+        }
+        return Component.text(spaces.toString()).font(net.kyori.adventure.key.Key.key("bb_store", "merchant_book"));
     }
 
     private void showScaleHelp(Player player, Session session){
