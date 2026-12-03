@@ -164,6 +164,9 @@ final class DonateMenu {
         }
         List<ActionButton> actions = new ArrayList<>();
         if (illustrated && menu == null){
+            if (!"home".equals(screen)){
+                body.add(0, DialogBody.plainMessage(Component.text(page.title()), WIDTH));
+            }
             body.add(0, DialogBody.plainMessage(drawButtons(page, screen, entries), WIDTH));
         }else{
             for (Entry item: entries){
@@ -183,9 +186,7 @@ final class DonateMenu {
             if (slice > 0){
                 view.append(Component.newline());
             }
-            String title = "home".equals(screen) ? "Магазин BuildBorn" : page.title();
-            append(view, new Cell(slice == 1 ? title : "", slice == 1 ? "Платина · " + number(page.platinum()) : "",
-                    null, HEADER, PANEL_WIDTH), slice);
+            header(view, page, slice);
             view.append(shift(1));
         }
         for (int i = 0; i < entries.size(); i += 2){
@@ -262,8 +263,7 @@ final class DonateMenu {
             }
             int slice = row % 3;
             if (row < 3){
-                append(view, new Cell(slice == 1 ? "Магазин BuildBorn" : "", slice == 1 ? "Платина · " + number(page.platinum()) : "",
-                        null, HEADER, PANEL_WIDTH), slice);
+                header(view, page, slice);
             }else if (row < 6){
                 for (int i = 0; i < TAB_WIDTHS.length; i++){
                     Button tab = i < menu.tabs().size() ? menu.tabs().get(i) : null;
@@ -284,6 +284,9 @@ final class DonateMenu {
                     int style = fitsPriceColumn ? (active ? OFFER_SELECTED : OFFER) : (active ? SELECTED : BUTTON);
                     append(view, new Cell(line == 1 ? offer.label() : "", line == 1 ? price : "",
                             pick, style, LEFT), line);
+                    int icon = 0xf020 + iconKind(offer) * 3 + line;
+                    view.append(shift(7 - LEFT)).append(Component.text(Character.toString(icon)).clickEvent(pick))
+                            .append(shift(LEFT - 7 - 18));
                 }else if (line < 3 && slot < links.size()){
                     append(view, cell(entry(plugin, player, links.get(slot), current, select, 0), BUTTON, LEFT, line), line);
                 }else{
@@ -329,6 +332,12 @@ final class DonateMenu {
         return view.build();
     }
 
+    private static void header(TextComponent.Builder view, Page page, int slice){
+        append(view, new Cell("", "", null, HEADER, LEFT), slice);
+        String balance = slice == 1 ? number(page.platinum()) + " пл." : "";
+        append(view, new Cell("", balance, null, HEADER, RIGHT), slice);
+    }
+
     private static Cell cell(Entry entry, int style, int width, int slice){
         return new Cell(entry != null && slice == 1 ? entry.label() : "", "",
                 entry == null ? null : entry.click(), entry == null && style != FOOTER ? SURFACE : style, width);
@@ -340,11 +349,11 @@ final class DonateMenu {
         String price = cell.price();
         boolean offer = width == LEFT && !price.isEmpty();
         int priceX = width - 9 - price.length() * CHAR_WIDTH;
-        int maxLabel = price.isEmpty() ? width - 12 : (offer ? Math.min(112, priceX - 12) : priceX - 15);
+        int maxLabel = price.isEmpty() ? width - 12 : (offer ? Math.min(96, priceX - 30) : priceX - 15);
         String label = fit(cell.label(), maxLabel / CHAR_WIDTH);
         boolean icon = label.length() == 1 && label.charAt(0) >= 0xf000 && label.charAt(0) < 0xf014;
         int textWidth = icon ? 46 : label.length() * CHAR_WIDTH;
-        int start = price.isEmpty() ? (width - textWidth) / 2 : offer ? 9 : 12;
+        int start = price.isEmpty() ? (width - textWidth) / 2 : offer ? 27 : 12;
         Component part = Component.text(Character.toString(tile)).append(shift(-(width + 1)))
                 .append(shift(start)).append(Component.text(label, icon ? NamedTextColor.WHITE : INK));
         int used = start + textWidth;
@@ -372,9 +381,12 @@ final class DonateMenu {
     }
 
     private static String icon(Offer offer, int slice){
+        return Character.toString(0xf000 + iconKind(offer) * 5 + slice);
+    }
+
+    private static int iconKind(Offer offer){
         String key = offer.key();
-        int kind = key.startsWith("gold_") ? 0 : key.startsWith("dice_") ? 1 : key.startsWith("xp_") ? 2 : 3;
-        return Character.toString(0xf000 + kind * 5 + slice);
+        return key.startsWith("gold_") ? 0 : key.startsWith("dice_") ? 1 : key.startsWith("xp_") ? 2 : 3;
     }
 
     private static String fit(String text, int limit){
