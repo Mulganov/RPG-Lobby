@@ -80,6 +80,7 @@ final class DonateMenu {
         Menu menu = page.menu();
         List<DialogBody> body = new ArrayList<>();
         List<ActionButton> actions = new ArrayList<>();
+        boolean topUpShown = false;
         if (menu != null && illustrated){
             body.add(DialogBody.plainMessage(draw(plugin, player, page, screen, index, select, current, confirming), WIDTH));
             for (int i = 6; i < menu.tabs().size(); i++){
@@ -109,6 +110,7 @@ final class DonateMenu {
                         }
                     }else{
                         actions.add(button(entry(plugin, player, item, current, select, 0)));
+                        topUpShown |= page.site() != null && (page.site() + "/shop#platinum").equals(item.url());
                     }
                 }
                 if (start > 0){
@@ -128,7 +130,7 @@ final class DonateMenu {
         if (!page.purchases()){
             body.add(DialogBody.plainMessage(Component.text("Покупки за платину доступны в основном лобби и PROD BuildBorn."), WIDTH));
         }
-        if (!confirming && page.site() != null && page.site().startsWith("https://")){
+        if (!confirming && !topUpShown && page.site() != null && page.site().startsWith("https://")){
             actions.add(button(new Entry("Пополнить платину ↗", ClickEvent.openUrl(page.site() + "/shop#platinum"))));
         }
         if (page.pending() != null){
