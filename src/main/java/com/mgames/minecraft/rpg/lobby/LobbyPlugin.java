@@ -153,17 +153,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         Session session = new Session();
         sessions.put(player.getUniqueId(), session);
-        ResourcePackInfo storePack = ResourcePackInfo.resourcePackInfo()
-                .uri(api.donateMenuPack()).hash("3bddca4b6e3b9261c7e90b676d2f4cf3eb03aa64").build();
-        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(storePack)
-                .replace(false).required(false)
-                .callback((id, status, audience) -> {
-                    if (!status.intermediate()){
-                        onPlayer(player, session,
-                                () -> session.storePackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED);
-                    }
-                })
-                .build());
         player.setGameMode(GameMode.ADVENTURE);
         player.setFoodLevel(20);
         player.getPersistentDataContainer().remove(LEGACY_TRUSTED_LOGIN);
@@ -558,9 +547,28 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 return;
             }
             refreshSidebar(player, session);
+            requestStorePack(player, session);
             session.storeMenu.show(this, player, page, input.getOrDefault("page", "home"), spread,
                     () -> session.storePackLoaded, (next, index) -> store(player, session, next, index));
         }));
+    }
+
+    private void requestStorePack(Player player, Session session){
+        if (session.storePackRequested){
+            return;
+        }
+        session.storePackRequested = true;
+        ResourcePackInfo storePack = ResourcePackInfo.resourcePackInfo()
+                .uri(api.donateMenuPack()).hash("3bddca4b6e3b9261c7e90b676d2f4cf3eb03aa64").build();
+        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(storePack)
+                .replace(false).required(false)
+                .callback((id, status, audience) -> {
+                    if (!status.intermediate()){
+                        onPlayer(player, session,
+                                () -> session.storePackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED);
+                    }
+                })
+                .build());
     }
 
     private void refreshSidebar(Player player, Session session){
@@ -760,6 +768,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private static class Session {
+        private boolean storePackRequested;
         private Boolean storePackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
