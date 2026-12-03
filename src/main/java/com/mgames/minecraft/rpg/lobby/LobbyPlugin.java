@@ -662,7 +662,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             int scale = i;
             Component label = Component.text(Integer.toString(scale),
                     scale == current ? NamedTextColor.GREEN : NamedTextColor.WHITE);
-            choices.add(ActionButton.builder(label).width(56)
+            choices.add(ActionButton.builder(label).width(94)
                     .action(DialogAction.customClick((view, audience) -> {
                         if (audience == player){
                             onPlayer(player, session, () -> {
@@ -681,11 +681,46 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         }
                     }, ClickCallback.Options.builder().uses(1).build())).build());
         }
+        ActionButton help = ActionButton.builder(Component.text("Где посмотреть?")).width(94)
+                .action(DialogAction.customClick((view, audience) -> {
+                    if (audience == player){
+                        onPlayer(player, session, () -> {
+                            if (session.dialogRevision == revision && !session.busy){
+                                showScaleHelp(player, session);
+                            }
+                        });
+                    }
+                }, ClickCallback.Options.builder().uses(1).build())).build();
+        choices.add(help);
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Размер интерфейса"))
-                        .body(List.of(DialogBody.plainMessage(Component.text("Выбери масштаб из настроек Minecraft."), 170)))
+                        .body(List.of(DialogBody.plainMessage(Component.text("Выбери то же число, что в настройках графики Minecraft."), 210)))
                         .build())
                 .type(DialogType.multiAction(choices, null, 2))));
+    }
+
+    private void showScaleHelp(Player player, Session session){
+        int revision = ++session.dialogRevision;
+        Component path = Component.text("Esc → ").append(Component.translatable("menu.options"))
+                .append(Component.text(" → ")).append(Component.translatable("options.video"))
+                .append(Component.text(" → ")).append(Component.translatable("options.guiScale"));
+        ActionButton back = ActionButton.builder(Component.text("К выбору размера"))
+                .action(DialogAction.customClick((view, audience) -> {
+                    if (audience == player){
+                        onPlayer(player, session, () -> {
+                            if (session.dialogRevision == revision && !session.busy){
+                                showScalePicker(player, session);
+                            }
+                        });
+                    }
+                }, ClickCallback.Options.builder().uses(1).build())).build();
+        player.showDialog(Dialog.create(builder -> builder.empty()
+                .base(DialogBase.builder(Component.text("Где посмотреть масштаб"))
+                        .body(List.of(DialogBody.plainMessage(Component.text("Закрой окно и открой меню игры."), 220),
+                                DialogBody.plainMessage(path, 220),
+                                DialogBody.plainMessage(Component.text("Запомни число. Если стоит «Авто», для точного совпадения выбери в Minecraft число от 1 до 4. Затем вернись в лобби и нажми такое же число."), 220)))
+                        .build())
+                .type(DialogType.multiAction(List.of(back), null, 1))));
     }
 
     private void openModes(Player player, Session session){
