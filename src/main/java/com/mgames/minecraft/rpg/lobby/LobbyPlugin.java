@@ -592,7 +592,22 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             };
             Score privilege = objective.getScore("rank");
             privilege.setScore(2);
-            privilege.customName(Component.text("Привилегия: " + rank, NamedTextColor.GOLD));
+            String label = response.admin() && "NONE".equals(response.privilege())
+                    ? "Роль: ADMIN" : "Привилегия: " + rank;
+            privilege.customName(Component.text(label, NamedTextColor.GOLD));
+            if (response.admin() && !"NONE".equals(response.privilege())){
+                Score role = objective.getScore("staff_role");
+                role.setScore(3);
+                role.customName(Component.text("Роль: ADMIN", NamedTextColor.RED));
+            }else{
+                session.sidebar.resetScores("staff_role");
+            }
+            if (session.adminPrefix != response.admin()){
+                session.adminPrefix = response.admin();
+                player.playerListName(session.adminPrefix
+                        ? Component.text("[ADMIN] ", NamedTextColor.RED).append(Component.text(player.getName(), NamedTextColor.WHITE))
+                        : null);
+            }
             Score balance = objective.getScore("platinum");
             balance.setScore(1);
             balance.customName(Component.text("Платина: " + response.platinum(), NamedTextColor.LIGHT_PURPLE));
@@ -705,6 +720,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private void endSession(Player player, Session session){
         closeModes(player, session);
         session.token = null;
+        if (session.adminPrefix){
+            player.playerListName(null);
+            session.adminPrefix = false;
+        }
         if (session.sidebar != null){
             player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
             session.sidebar = null;
@@ -746,6 +765,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private final long joinedAt = System.currentTimeMillis();
         private final DonateMenu storeMenu = new DonateMenu();
         private Scoreboard sidebar;
+        private boolean adminPrefix;
         private String token;
         private String password;
         private Input input = Input.NONE;
