@@ -169,6 +169,16 @@ final class DonateMenu {
         int offset = Math.clamp(index, 0, maxIndex);
         int start = offset * LIST_SIZE;
         List<Button> links = offers.isEmpty() && !screen.equals("home") ? page.buttons() : List.of();
+        String title = selected == null ? "" : selected.label();
+        int titleBreak = Math.min(title.length(), (RIGHT - 12) / CHAR_WIDTH);
+        if (titleBreak < title.length()){
+            int space = title.lastIndexOf(' ', titleBreak);
+            if (space >= titleBreak / 2){
+                titleBreak = space;
+            }
+        }
+        String titleFirst = title.substring(0, titleBreak);
+        String titleSecond = title.substring(titleBreak).strip();
         String productPage = selected == null ? screen : "product/" + selected.key();
         boolean canBuy = selected != null && menu.quote() != null && page.platinum() >= selected.price();
         Entry purchase = null;
@@ -228,8 +238,11 @@ final class DonateMenu {
                     Offer offer = offers.get(start + slot);
                     ClickEvent pick = callback(plugin, player, current,
                             () -> select.accept(Map.of("page", "product/" + offer.key()), offset));
-                    int style = selected != null && selected.key().equals(offer.key()) ? OFFER_SELECTED : OFFER;
-                    append(view, new Cell(line == 1 ? offer.label() : "", line == 1 ? number(offer.price()) + " пл." : "",
+                    String price = number(offer.price()) + " пл.";
+                    boolean active = selected != null && selected.key().equals(offer.key());
+                    boolean fitsPriceColumn = LEFT - 9 - price.length() * CHAR_WIDTH >= 124;
+                    int style = fitsPriceColumn ? (active ? OFFER_SELECTED : OFFER) : (active ? SELECTED : BUTTON);
+                    append(view, new Cell(line == 1 ? offer.label() : "", line == 1 ? price : "",
                             pick, style, LEFT), line);
                 }else if (line < 3 && slot < links.size()){
                     append(view, cell(entry(plugin, player, links.get(slot), current, select, 0), BUTTON, LEFT, line), line);
@@ -242,9 +255,13 @@ final class DonateMenu {
                     detail = icon(selected, row - 6);
                 }else if (row == 11){
                     detail = menu.paid() ? "Покупка оплачена" : confirming ? "Подтвердить покупку"
-                            : selected == null ? (links.isEmpty() ? "Выбери товар" : page.title()) : selected.label();
-                }else if (row == 13 && selected != null && (confirming || menu.paid())){
-                    detail = selected.label();
+                            : selected == null ? (links.isEmpty() ? "Выбери товар" : page.title()) : titleFirst;
+                }else if (row == 12 && selected != null && !confirming && !menu.paid()){
+                    detail = titleSecond;
+                }else if (row == 13 && (confirming || menu.paid())){
+                    detail = titleFirst;
+                }else if (row == 14 && (confirming || menu.paid())){
+                    detail = titleSecond;
                 }else if (row == 15 && confirming && selected != null){
                     detail = "Цена · " + number(selected.price()) + " пл.";
                 }else if (row == 17 && confirming && selected != null){
@@ -281,7 +298,7 @@ final class DonateMenu {
         int width = cell.width();
         int tile = 0xe000 + widthIndex(width) * 27 + cell.style() * 3 + slice;
         String price = cell.price();
-        boolean offer = cell.style() == OFFER || cell.style() == OFFER_SELECTED;
+        boolean offer = width == LEFT && !price.isEmpty();
         int priceX = width - 9 - price.length() * CHAR_WIDTH;
         int maxLabel = price.isEmpty() ? width - 12 : (offer ? Math.min(112, priceX - 12) : priceX - 15);
         String label = fit(cell.label(), maxLabel / CHAR_WIDTH);
