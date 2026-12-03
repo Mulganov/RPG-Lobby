@@ -130,7 +130,7 @@ final class LobbyApi {
     }
 
     record Response(String session, String ticket, String error, boolean authenticated, Boolean registered, List<Mode> modes,
-                    String host, int port, boolean ok, String privilege, Long platinum) {
+                    String host, int port, boolean ok, String privilege, Long platinum, boolean admin) {
     }
 
     record Mode(String serverId, String name, String serverName, String environment, boolean online, int onlinePlayers,
