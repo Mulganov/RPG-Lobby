@@ -813,7 +813,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         ActionButton close = ActionButton.builder(Component.text("Закрыть")).build();
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text(title)).inputs(inputs).build())
-                .type(DialogType.confirmation(submit, close))));
+                .type(DialogType.multiAction(List.of(submit, close), null, 2))));
     }
 
     private static class Session {
