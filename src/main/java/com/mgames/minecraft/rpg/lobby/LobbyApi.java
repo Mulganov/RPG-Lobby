@@ -37,6 +37,10 @@ final class LobbyApi {
         }
     }
 
+    URI donateBookPack(){
+        return URI.create(baseUrl + "/assets/donate-book-v2.zip");
+    }
+
     CompletableFuture<Response> account(Player player){
         return post("account", playerInput(player));
     }

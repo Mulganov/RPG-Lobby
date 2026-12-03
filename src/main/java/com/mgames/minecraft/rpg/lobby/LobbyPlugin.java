@@ -1,6 +1,9 @@
 package com.mgames.minecraft.rpg.lobby;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -150,6 +153,17 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         Session session = new Session();
         sessions.put(player.getUniqueId(), session);
+        ResourcePackInfo bookPack = ResourcePackInfo.resourcePackInfo()
+                .uri(api.donateBookPack()).hash("f5fe72b8abf3e3521ce50829c561b209ea989c97").build();
+        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(bookPack)
+                .replace(false).required(false)
+                .callback((id, status, audience) -> {
+                    if (!status.intermediate()){
+                        onPlayer(player, session,
+                                () -> session.bookPackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED);
+                    }
+                })
+                .build());
         player.setGameMode(GameMode.ADVENTURE);
         player.setFoodLevel(20);
         player.getPersistentDataContainer().remove(LEGACY_TRUSTED_LOGIN);
@@ -545,7 +559,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }
             refreshSidebar(player, session);
             session.book.show(this, player, page, input.getOrDefault("page", "home"), spread,
-                    (next, index) -> store(player, session, next, index));
+                    () -> session.bookPackLoaded, (next, index) -> store(player, session, next, index));
         }));
     }
 
@@ -727,6 +741,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private static class Session {
+        private Boolean bookPackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
         private final DonateBook book = new DonateBook();

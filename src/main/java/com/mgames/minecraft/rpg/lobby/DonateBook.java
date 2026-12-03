@@ -7,72 +7,60 @@ import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.key.Key;
-import net.kyori.adventure.resource.ResourcePackInfo;
-import net.kyori.adventure.resource.ResourcePackRequest;
-import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 final class DonateBook {
     record Button(String label, String url, String page, String buy, String request) {}
     record Order(String id, String key) {}
     record Page(String title, String site, String packHash, long platinum, String message, boolean purchases, Order pending, List<Button> buttons, String page) {}
 
-    private boolean requested;
-    private volatile boolean illustrated;
+    private boolean illustrated;
     private int generation;
 
-    void show(JavaPlugin plugin, Player player, Page page, String requestedPage, int spread,
+    void show(JavaPlugin plugin, Player player, Page page, String requestedPage, int spread, Supplier<Boolean> packLoaded,
               BiConsumer<Map<String, String>, Integer> select){
         String screen = page.page() == null ? requestedPage : page.page();
         String readPage = "claim".equals(screen) ? "home" : screen;
         int lastSpread = Math.max(0, (page.buttons().size() - 1) / PAGE_SIZE);
         int index = screen.equals(requestedPage) ? Math.clamp(spread, 0, lastSpread) : 0;
-        int current = ++generation;
-        if (!requested && page.site().startsWith("https://") && page.packHash() != null){
-            requested = true;
-            ResourcePackInfo pack = ResourcePackInfo.resourcePackInfo()
-                    .uri(URI.create(page.site() + "/assets/donate-book.zip?v=" + page.packHash()))
-                    .hash(page.packHash()).build();
-            player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack).replace(false)
-                    .required(false).prompt(Component.text("Оформление торговой книги BuildBorn"))
-                    .callback((id, status, audience) -> {
-                        if (status.intermediate()){
-                            return;
-                        }
-                        illustrated = status == ResourcePackStatus.SUCCESSFULLY_LOADED;
-                        player.getScheduler().run(plugin, task -> {
-                            if (generation == current){
-                                render(plugin, player, page, readPage, index, select);
-                            }
-                        }, null);
-                    }).build());
-            player.getScheduler().runDelayed(plugin, task -> {
-                if (generation == current){
-                    render(plugin, player, page, readPage, index, select);
-                }
-            }, null, 120L);
+        renderWhenPackReady(plugin, player, page, readPage, index, packLoaded, select, ++generation, 20);
+    }
+
+    private void renderWhenPackReady(JavaPlugin plugin, Player player, Page page, String readPage, int index,
+                                     Supplier<Boolean> packLoaded, BiConsumer<Map<String, String>, Integer> select,
+                                     int current, int checksLeft){
+        if (generation != current){
             return;
         }
 
+        Boolean ready = packLoaded.get();
+        if (ready == null && checksLeft > 0){
+            player.getScheduler().runDelayed(plugin, task -> {
+                renderWhenPackReady(plugin, player, page, readPage, index, packLoaded, select, current, checksLeft - 1);
+            }, null, 10L);
+            return;
+        }
+
+        illustrated = Boolean.TRUE.equals(ready);
         render(plugin, player, page, readPage, index, select);
     }
 
     private record Entry(String label, ClickEvent click) {}
 
-    private static final Key FONT = Key.key("bb_store", "book");
+    private static final Key FONT = Key.key("bb_store", "book_large");
     private static final int PAGE_SIZE = 6;
-    private static final int PAGE_WIDTH = 160;
+    private static final int PAGE_WIDTH = 240;
     private static final int GLYPH_ADVANCE = PAGE_WIDTH + 1;
     // The dialog reserves 4 px on either side of the text, and each tile
     // advances one extra pixel before its spacing glyph moves the cursor back.
@@ -184,7 +172,7 @@ final class DonateBook {
 
     private static Component spread(Page page, List<Entry> entries, Entry prev, Entry next, int index, int frame){
         net.kyori.adventure.text.TextComponent.Builder body = Component.text().font(FONT).shadowColor(net.kyori.adventure.text.format.ShadowColor.none());
-        for (int row = 0; row < 16; row++){
+        for (int row = 0; row < 32; row++){
             if (row > 0){
                 body.append(Component.newline());
             }
@@ -192,31 +180,36 @@ final class DonateBook {
                 String label = "";
                 Entry link = null;
                 if (page != null){
-                    if (row == 3){
+                    if (row == 6){
                         label = col == 0 ? page.title() : "Платина · " + page.platinum();
-                    }else if (row >= 5 && row < 11){
-                        int slot = ((row - 5) / 2) * 2 + col;
+                    }else if (row >= 10 && row < 22){
+                        int slot = ((row - 10) / 4) * 2 + col;
                         if (slot < entries.size()){
                             link = entries.get(slot);
                             String text = link.label();
                             // A two-line label leaves room for both the item name and its price.
-                            int split = Math.min(17, text.length());
+                            int split = Math.min(24, text.length());
                             if (split < text.length() && text.lastIndexOf(' ', split) > 0){
                                 split = text.lastIndexOf(' ', split);
                             }
-                            label = (row % 2 == 1 ? text.substring(0, split) : text.substring(split).strip());
+                            int line = (row - 10) % 4;
+                            if (line == 1){
+                                label = text.substring(0, split);
+                            }else if (line == 2){
+                                label = text.substring(split).strip();
+                            }
                         }
-                    }else if (row == 11){
+                    }else if (row >= 22 && row <= 24){
                         link = col == 0 ? prev : next;
-                        label = link == null ? "" : link.label();
-                    }else if (row == 12){
+                        label = link == null || row != 23 ? "" : link.label();
+                    }else if (row == 25){
                         label = Integer.toString(index * 2 + col + 1);
                     }
                 }
-                if (label.length() > 17){
-                    label = label.substring(0, 16) + "…";
+                if (label.length() > 24){
+                    label = label.substring(0, 23) + "…";
                 }
-                Component tile = Component.text(Character.toString(0xe000 + frame * 32 + row * 2 + col))
+                Component tile = Component.text(Character.toString(0xe000 + frame * 64 + row * 2 + col))
                         .append(shift(-GLYPH_ADVANCE));
                 int x = (PAGE_WIDTH - label.length() * 8) / 2;
                 tile = tile.append(shift(x)).append(Component.text(label,
