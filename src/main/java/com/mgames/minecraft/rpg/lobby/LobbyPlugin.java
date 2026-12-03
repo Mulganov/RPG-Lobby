@@ -1,5 +1,12 @@
 package com.mgames.minecraft.rpg.lobby;
 
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.input.DialogInput;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import net.kyori.adventure.text.event.ClickCallback;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
@@ -341,6 +348,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
 
         session.password = null;
+        session.dialogRevision++;
         session.input = command.getName().equals("register") ? Input.REGISTER : Input.LOGIN;
         player.sendMessage("Введи пароль в чат. Сообщение увидит только плагин входа.");
         return true;
@@ -503,6 +511,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 return;
             }
             player.sendMessage("Войти не удалось. Проверь пароль или попробуй позже.");
+            if (session.registered != null){
+                showPasswordDialog(player, session);
+            }
         });
     }
 
@@ -763,11 +774,50 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             });
             return;
         }
+        showPasswordDialog(player, session);
         player.sendMessage(session.registered ? "Этот ник зарегистрирован. Для входа введи /login."
                 : "Добро пожаловать! Для регистрации введи /register.");
     }
 
+    private void showPasswordDialog(Player player, Session session){
+        boolean register = !session.registered;
+        List<DialogInput> inputs = new ArrayList<>();
+        inputs.add(DialogInput.text("password", Component.text("Пароль")).maxLength(64).build());
+        if (register){
+            inputs.add(DialogInput.text("confirm", Component.text("Повтори пароль")).maxLength(64).build());
+        }
+        String title = register ? "Регистрация" : "Вход";
+        int revision = ++session.dialogRevision;
+        ActionButton submit = ActionButton.builder(Component.text(register ? "Зарегистрироваться" : "Войти"))
+                .action(DialogAction.customClick((view, audience) -> {
+                    if (audience != player){
+                        return;
+                    }
+                    String password = view.getText("password");
+                    String confirm = register ? view.getText("confirm") : null;
+                    onPlayer(player, session, () -> {
+                        if (session.dialogRevision != revision || session.busy || session.token != null){
+                            return;
+                        }
+                        if (password == null || password.isEmpty() || password.length() > 64
+                                || (register && !password.equals(confirm))){
+                            player.sendMessage(register ? "Введи одинаковый пароль в оба поля." : "Введи пароль.");
+                            showPasswordDialog(player, session);
+                            return;
+                        }
+                        session.password = register ? password : null;
+                        session.input = register ? Input.REGISTER_CONFIRM : Input.LOGIN;
+                        handlePassword(player, password);
+                    });
+                }, ClickCallback.Options.builder().uses(1).build())).build();
+        ActionButton close = ActionButton.builder(Component.text("Закрыть")).build();
+        player.showDialog(Dialog.create(builder -> builder.empty()
+                .base(DialogBase.builder(Component.text(title)).inputs(inputs).build())
+                .type(DialogType.confirmation(submit, close))));
+    }
+
     private static class Session {
+        private int dialogRevision;
         private boolean storePackRequested;
         private Boolean storePackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
