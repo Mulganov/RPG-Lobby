@@ -161,6 +161,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     public void onJoin(PlayerJoinEvent event){
         Player player = event.getPlayer();
         Session session = new Session();
+        session.selectedScale = player.getPersistentDataContainer().get(GUI_SCALE, PersistentDataType.INTEGER);
         sessions.put(player.getUniqueId(), session);
         player.setGameMode(GameMode.ADVENTURE);
         player.setFoodLevel(20);
@@ -650,7 +651,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         session.token = token;
         refreshSidebar(player, session);
         player.storeCookie(SESSION_COOKIE, token.getBytes(StandardCharsets.US_ASCII));
-        if (player.getPersistentDataContainer().has(GUI_SCALE, PersistentDataType.INTEGER)){
+        if (session.selectedScale != null){
+            player.getPersistentDataContainer().set(GUI_SCALE, PersistentDataType.INTEGER, session.selectedScale);
             openModes(player, session);
         }else{
             showScalePicker(player, session);
@@ -662,7 +664,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void showScalePicker(Player player, Session session){
-        int current = guiScale(player);
+        int revision = ++session.dialogRevision;
+        int current = session.selectedScale == null ? 2 : session.selectedScale;
         List<ActionButton> choices = new ArrayList<>();
         for (int i = 1; i <= 4; i++){
             int scale = i;
@@ -672,7 +675,14 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                     .action(DialogAction.customClick((view, audience) -> {
                         if (audience == player){
                             onPlayer(player, session, () -> {
-                                if (session.token != null && !session.busy){
+                                if (session.dialogRevision != revision || session.busy){
+                                    return;
+                                }
+                                session.dialogRevision++;
+                                session.selectedScale = scale;
+                                if (session.token == null){
+                                    promptLogin(player, session);
+                                }else{
                                     player.getPersistentDataContainer().set(GUI_SCALE, PersistentDataType.INTEGER, scale);
                                     openModes(player, session);
                                 }
@@ -807,6 +817,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void promptLogin(Player player, Session session){
+        if (session.selectedScale == null){
+            showScalePicker(player, session);
+            return;
+        }
         if (session.registered == null){
             complete(player, session, api.account(player), response -> {
                 if (response == null || response.registered() == null){
@@ -832,7 +846,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         String title = register ? "Регистрация" : "Вход";
         int revision = ++session.dialogRevision;
-        ActionButton submit = ActionButton.builder(Component.text(register ? "Зарегистрироваться" : "Войти"))
+        ActionButton submit = ActionButton.builder(Component.text(register ? "Зарегистрироваться" : "Войти")).width(120)
                 .action(DialogAction.customClick((view, audience) -> {
                     if (audience != player){
                         return;
@@ -854,17 +868,20 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         handlePassword(player, password);
                     });
                 }, ClickCallback.Options.builder().uses(1).build())).build();
-        ActionButton close = ActionButton.builder(Component.text("Закрыть")).build();
+        ActionButton close = ActionButton.builder(Component.text("Закрыть")).width(72).build();
         // The vanilla client lays out form controls from the top of the scrollable body.
         // The registration form has an extra input, so it needs less space above it.
-        int spacerLines = register ? 7 : 8;
-        DialogBody spacer = DialogBody.plainMessage(Component.text(" \n".repeat(spacerLines - 1) + " "));
+        int scale = session.selectedScale == null ? 2 : session.selectedScale;
+        int spacerLines = scale >= 3 ? 0 : (register ? 7 : 8);
+        List<DialogBody> spacing = spacerLines == 0 ? List.of() : List.of(
+                DialogBody.plainMessage(Component.text(" \n".repeat(spacerLines - 1) + " ")));
         player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(Component.text(title)).body(List.of(spacer)).inputs(inputs).build())
+                .base(DialogBase.builder(Component.text(title)).body(spacing).inputs(inputs).build())
                 .type(DialogType.multiAction(List.of(submit, close), null, 2))));
     }
 
     private static class Session {
+        private Integer selectedScale;
         private int dialogRevision;
         private boolean storePackRequested;
         private Boolean storePackLoaded;
