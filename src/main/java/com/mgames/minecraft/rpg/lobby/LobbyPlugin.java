@@ -77,7 +77,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static final int PLATFORM_RADIUS = 16;
     private static final int SPAWN_Y = 65;
     private static final int MAX_MENU_SIZE = 54;
-    private static final int PAGE_SIZE = 44;
+    private static final int PAGE_SIZE = 45;
     private static final NamespacedKey GUI_SCALE = new NamespacedKey("rpg_lobby", "gui_scale");
 
     private final Map<UUID, Session> sessions = new HashMap<>();
@@ -416,18 +416,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        if (slot == 0){
-            onPlayer(player, session, () -> {
-                if (session.menu == menu){
-                    player.closeInventory();
-                    showScalePicker(player, session);
-                }
-            });
-            return;
-        }
-        if (menu.modes().size() >= MAX_MENU_SIZE && slot > PAGE_SIZE){
+        if (menu.modes().size() > MAX_MENU_SIZE && slot >= PAGE_SIZE){
             int page = menu.page();
-            if (slot == PAGE_SIZE + 1 && page > 0){
+            if (slot == PAGE_SIZE && page > 0){
                 changePage(player, session, menu, page - 1);
             }else if (slot == MAX_MENU_SIZE - 1 && (page + 1) * PAGE_SIZE < menu.modes().size()){
                 changePage(player, session, menu, page + 1);
@@ -435,7 +426,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
 
-        int index = menu.page() * PAGE_SIZE + slot - 1;
+        int index = menu.page() * PAGE_SIZE + slot;
         if (index >= menu.modes().size()){
             return;
         }
@@ -710,22 +701,19 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void showModes(Player player, Session session, List<LobbyApi.Mode> modes, int page){
-        boolean paged = modes.size() >= MAX_MENU_SIZE;
-        int size = paged ? MAX_MENU_SIZE : ((modes.size() + 9) / 9) * 9;
+        boolean paged = modes.size() > MAX_MENU_SIZE;
+        int size = paged ? MAX_MENU_SIZE : Math.max(9, ((modes.size() + 8) / 9) * 9);
         int first = page * PAGE_SIZE;
         int end = paged ? Math.min(first + PAGE_SIZE, modes.size()) : modes.size();
         Inventory menu = Bukkit.createInventory(null, size, Component.text("Игровые режимы"));
-        ItemStack settings = new ItemStack(Material.COMPARATOR);
-        settings.editMeta(meta -> meta.displayName(Component.text("Настроить размер · " + guiScale(player))));
-        menu.setItem(0, settings);
         for (int index = first; index < end; index++){
-            menu.setItem(index - first + 1, modeIcon(modes.get(index)));
+            menu.setItem(index - first, modeIcon(modes.get(index)));
         }
 
         if (page > 0){
             ItemStack previous = new ItemStack(Material.ARROW);
             previous.editMeta(meta -> meta.displayName(Component.text("Предыдущая страница")));
-            menu.setItem(PAGE_SIZE + 1, previous);
+            menu.setItem(PAGE_SIZE, previous);
         }
         if (end < modes.size()){
             ItemStack next = new ItemStack(Material.ARROW);
