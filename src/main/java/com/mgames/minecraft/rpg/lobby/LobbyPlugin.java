@@ -524,6 +524,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void store(Player player, Session session, Map<String, String> input){
+        store(player, session, input, 0);
+    }
+
+    private void store(Player player, Session session, Map<String, String> input, int spread){
         if (session.token == null || session.busy || sessions.get(player.getUniqueId()) != session){
             return;
         }
@@ -540,7 +544,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 return;
             }
             refreshSidebar(player, session);
-            session.book.show(this, player, page, next -> store(player, session, next));
+            session.book.show(this, player, page, input.getOrDefault("page", "home"), spread,
+                    (next, index) -> store(player, session, next, index));
         }));
     }
 

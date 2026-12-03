@@ -21,18 +21,23 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 final class DonateBook {
     record Button(String label, String url, String page, String buy, String request) {}
     record Order(String id, String key) {}
-    record Page(String title, String site, String packHash, long platinum, String message, boolean purchases, Order pending, List<Button> buttons) {}
+    record Page(String title, String site, String packHash, long platinum, String message, boolean purchases, Order pending, List<Button> buttons, String page) {}
 
     private boolean requested;
     private volatile boolean illustrated;
     private int generation;
 
-    void show(JavaPlugin plugin, Player player, Page page, Consumer<Map<String, String>> select){
+    void show(JavaPlugin plugin, Player player, Page page, String requestedPage, int spread,
+              BiConsumer<Map<String, String>, Integer> select){
+        String screen = page.page() == null ? requestedPage : page.page();
+        String readPage = "claim".equals(screen) ? "home" : screen;
+        int lastSpread = Math.max(0, (page.buttons().size() - 1) / PAGE_SIZE);
+        int index = screen.equals(requestedPage) ? Math.clamp(spread, 0, lastSpread) : 0;
         int current = ++generation;
         if (!requested && page.site().startsWith("https://") && page.packHash() != null){
             requested = true;
@@ -48,19 +53,19 @@ final class DonateBook {
                         illustrated = status == ResourcePackStatus.SUCCESSFULLY_LOADED;
                         player.getScheduler().run(plugin, task -> {
                             if (generation == current){
-                                render(plugin, player, page, select, 0);
+                                render(plugin, player, page, readPage, index, select);
                             }
                         }, null);
                     }).build());
             player.getScheduler().runDelayed(plugin, task -> {
                 if (generation == current){
-                    render(plugin, player, page, select, 0);
+                    render(plugin, player, page, readPage, index, select);
                 }
             }, null, 120L);
             return;
         }
 
-        render(plugin, player, page, select, 0);
+        render(plugin, player, page, readPage, index, select);
     }
 
     private record Entry(String label, ClickEvent click) {}
@@ -68,7 +73,8 @@ final class DonateBook {
     private static final Key FONT = Key.key("bb_store", "book");
     private static final int PAGE_SIZE = 6;
 
-    private void render(JavaPlugin plugin, Player player, Page page, Consumer<Map<String, String>> select, int index){
+    private void render(JavaPlugin plugin, Player player, Page page, String readPage, int index,
+                        BiConsumer<Map<String, String>, Integer> select){
         int current = ++generation;
         int spreads = Math.max(1, (page.buttons().size() + PAGE_SIZE - 1) / PAGE_SIZE);
         int start = index * PAGE_SIZE;
@@ -80,14 +86,14 @@ final class DonateBook {
             }else{
                 Map<String, String> input = button.buy() == null ? Map.of("page", button.page())
                         : Map.of("buy", button.buy(), "request", button.request());
-                click = action(plugin, player, current, "Назад".equals(button.label()) || "home".equals(button.page()), () -> select.accept(input));
+                click = action(plugin, player, current, "Назад".equals(button.label()) || "home".equals(button.page()), () -> select.accept(input, 0));
             }
             visible.add(new Entry(button.label(), click));
         }
         Entry prev = index == 0 ? null : new Entry("← Назад", action(plugin, player, current, true,
-                () -> render(plugin, player, page, select, index - 1)));
+                () -> select.accept(Map.of("page", readPage), index - 1)));
         Entry next = index + 1 >= spreads ? null : new Entry("Дальше →", action(plugin, player, current, false,
-                () -> render(plugin, player, page, select, index + 1)));
+                () -> select.accept(Map.of("page", readPage), index + 1)));
         List<DialogBody> body = new ArrayList<>();
         List<ActionButton> buttons = new ArrayList<>();
         if (illustrated){
@@ -105,6 +111,8 @@ final class DonateBook {
                 buttons.add(button(next));
             }
         }
+        buttons.add(button(new Entry("Обновить", action(plugin, player, current, false,
+                () -> select.accept(Map.of("page", readPage), index)))));
         if (page.message() != null){
             body.add(DialogBody.plainMessage(Component.text(page.message(), NamedTextColor.YELLOW), 300));
         }
@@ -124,8 +132,8 @@ final class DonateBook {
             }
         }, options -> options.uses(1).lifetime(Duration.ofMinutes(5)));
         ActionButton close = ActionButton.create(Component.text("Закрыть книгу"), null, 110, DialogAction.staticAction(exit));
-        player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(buttons.isEmpty()
-                ? DialogType.notice(close) : DialogType.multiAction(buttons).columns(2).exitAction(close).build())));
+        player.showDialog(Dialog.create(builder -> builder.empty().base(base)
+                .type(DialogType.multiAction(buttons).columns(2).exitAction(close).build())));
     }
 
     private ClickEvent action(JavaPlugin plugin, Player player, int current, boolean backward, Runnable go){
