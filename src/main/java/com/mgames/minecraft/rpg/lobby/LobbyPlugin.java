@@ -563,7 +563,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }
             refreshSidebar(player, session);
             requestStorePack(player, session);
-            session.storeMenu.show(this, player, page, input.getOrDefault("page", "home"), spread,
+            session.storeMenu.show(this, player, page, input.getOrDefault("page", "home"), spread, guiScale(player),
                     () -> session.storePackLoaded, (next, index) -> store(player, session, next, index));
         }));
     }
@@ -574,7 +574,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         session.storePackRequested = true;
         ResourcePackInfo storePack = ResourcePackInfo.resourcePackInfo()
-                .uri(api.donateMenuPack()).hash("917d96560e916bf8cf3f779ea741a9cd06446e55").build();
+                .uri(api.donateMenuPack()).hash("fceffac243eeafeada9f7fa7fc60e6c80d7b2778").build();
         player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(storePack)
                 .replace(false).required(false)
                 .callback((id, status, audience) -> {
