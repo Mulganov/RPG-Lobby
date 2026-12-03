@@ -72,15 +72,18 @@ final class DonateMenu {
         }
 
         Boolean ready = packLoaded.get();
-        if (ready == null && checksLeft > 0 && page.menu() != null){
+        if (ready == null && checksLeft > 0){
             player.getScheduler().runDelayed(plugin, task -> {
                 showWhenReady(plugin, player, page, screen, index, packLoaded, select, current, checksLeft - 1);
             }, null, 10L);
             return;
         }
 
-        render(plugin, player, page, screen, index, select,
-                Boolean.TRUE.equals(ready) && page.menu() != null && page.menu().version() >= 2, false);
+        if (!Boolean.TRUE.equals(ready)){
+            plugin.getLogger().info("Обычный интерфейс /donate для " + player.getName()
+                    + (ready == null ? ": ожидается подтверждение ресурспака" : ": ресурспак не загружен"));
+        }
+        render(plugin, player, page, screen, index, select, Boolean.TRUE.equals(ready), false);
     }
 
     private void render(JavaPlugin plugin, Player player, Page page, String screen, int index,
@@ -88,23 +91,25 @@ final class DonateMenu {
         int current = ++generation;
         Menu menu = page.menu();
         List<DialogBody> body = new ArrayList<>();
-        List<ActionButton> actions = new ArrayList<>();
-        boolean topUpShown = illustrated;
-        boolean pendingShown = illustrated;
+        List<Entry> entries = new ArrayList<>();
+        boolean topUpShown = illustrated && menu != null;
+        boolean pendingShown = topUpShown;
         if (menu != null && illustrated){
             body.add(DialogBody.plainMessage(draw(plugin, player, page, screen, index, select, current, confirming), WIDTH));
             for (int i = 6; i < menu.tabs().size(); i++){
-                actions.add(button(entry(plugin, player, menu.tabs().get(i), current, select, 0)));
+                entries.add(entry(plugin, player, menu.tabs().get(i), current, select, 0));
             }
         }else{
             String title = screen.equals("home") ? "Магазин BuildBorn" : page.title();
-            body.add(DialogBody.plainMessage(Component.text(title + "  •  " + number(page.platinum()) + " пл.")));
+            if (!illustrated){
+                body.add(DialogBody.plainMessage(Component.text(title + "  •  " + number(page.platinum()) + " пл.")));
+            }
             if (confirming && menu != null && menu.selected() != null && menu.quote() != null){
                 body.add(DialogBody.plainMessage(Component.text(
                         "Списать " + number(menu.selected().price()) + " пл. за «" + menu.selected().label() + "»?")));
-                actions.add(button(entry(plugin, player, menu.quote(), current, select, index, screen, "Подтвердить")));
-                actions.add(button(new Entry("Назад", callback(plugin, player, current,
-                        () -> render(plugin, player, page, screen, index, select, false, false)))));
+                entries.add(entry(plugin, player, menu.quote(), current, select, index, screen, "Подтвердить"));
+                entries.add(new Entry("Назад", callback(plugin, player, current,
+                        () -> render(plugin, player, page, screen, index, select, illustrated, false))));
             }else{
                 int start = Math.clamp(index, 0, Math.max(0, (page.buttons().size() - 1) / 8)) * 8;
                 for (Button item: page.buttons().subList(start, Math.min(start + 8, page.buttons().size()))){
@@ -112,25 +117,29 @@ final class DonateMenu {
                         if (menu != null && (menu.paid() || menu.quote() == null)){
                             continue;
                         }
-                        if (menu != null && menu.selected() != null){
-                            actions.add(button(new Entry(item.label(), callback(plugin, player, current,
-                                    () -> render(plugin, player, page, screen, index, select, false, true)))));
+                        if (menu == null && confirming){
+                            entries.add(entry(plugin, player, item, current, select, index, screen, "Подтвердить · " + item.label()));
+                            entries.add(new Entry("Отмена", callback(plugin, player, current,
+                                    () -> render(plugin, player, page, screen, index, select, illustrated, false))));
+                        }else if (menu == null || menu.selected() != null){
+                            entries.add(new Entry(item.label(), callback(plugin, player, current,
+                                    () -> render(plugin, player, page, screen, index, select, illustrated, true))));
                         }else{
-                            actions.add(button(entry(plugin, player, item, current, select, index, screen, null)));
+                            entries.add(entry(plugin, player, item, current, select, index, screen, null));
                         }
                     }else{
-                        actions.add(button(entry(plugin, player, item, current, select, 0)));
+                        entries.add(entry(plugin, player, item, current, select, 0));
                         topUpShown |= page.site() != null && (page.site() + "/shop#platinum").equals(item.url());
                         pendingShown |= "claim".equals(item.page()) || "delivery".equals(item.page());
                     }
                 }
                 if (start > 0){
-                    actions.add(button(new Entry("Назад", callback(plugin, player, current,
-                            () -> render(plugin, player, page, screen, index - 1, select, false, false)))));
+                    entries.add(new Entry("Назад", callback(plugin, player, current,
+                            () -> render(plugin, player, page, screen, index - 1, select, illustrated, false))));
                 }
                 if (start + 8 < page.buttons().size()){
-                    actions.add(button(new Entry("Дальше", callback(plugin, player, current,
-                            () -> render(plugin, player, page, screen, index + 1, select, false, false)))));
+                    entries.add(new Entry("Дальше", callback(plugin, player, current,
+                            () -> render(plugin, player, page, screen, index + 1, select, illustrated, false))));
                 }
             }
         }
@@ -142,22 +151,53 @@ final class DonateMenu {
             body.add(DialogBody.plainMessage(Component.text("Покупки за платину доступны в основном лобби и PROD BuildBorn."), WIDTH));
         }
         if (!confirming && !topUpShown && page.site() != null && page.site().startsWith("https://")){
-            actions.add(button(new Entry("Пополнить платину ↗", ClickEvent.openUrl(page.site() + "/shop#platinum"))));
+            entries.add(new Entry("Пополнить платину ↗", ClickEvent.openUrl(page.site() + "/shop#platinum")));
         }
         if (page.pending() != null && !pendingShown){
             boolean lobby = "RPG-Lobby".equalsIgnoreCase(plugin.getName());
-            actions.add(button(new Entry(lobby ? "Где забрать покупку" : "Забрать покупку",
-                    callback(plugin, player, current, () -> select.accept(Map.of("page", lobby ? "delivery" : "claim"), 0)))));
+            entries.add(new Entry(lobby ? "Где забрать покупку" : "Забрать покупку",
+                    callback(plugin, player, current, () -> select.accept(Map.of("page", lobby ? "delivery" : "claim"), 0))));
         }
-        if (!confirming && !illustrated){
-            actions.add(button(new Entry("Обновить", callback(plugin, player, current,
-                    () -> select.accept(Map.of("page", screen), index)))));
+        if (!confirming && (!illustrated || menu == null)){
+            entries.add(new Entry("Обновить", callback(plugin, player, current,
+                    () -> select.accept(Map.of("page", screen), index))));
+        }
+        List<ActionButton> actions = new ArrayList<>();
+        if (illustrated && menu == null){
+            body.add(0, DialogBody.plainMessage(drawButtons(page, screen, entries), WIDTH));
+        }else{
+            for (Entry item: entries){
+                actions.add(button(item));
+            }
         }
         DialogBase base = DialogBase.builder(Component.text(illustrated ? "BuildBorn" : "Магазин BuildBorn"))
                 .pause(false).afterAction(DialogBase.DialogAfterAction.NONE).body(body).build();
         ActionButton close = button(new Entry("Закрыть", callback(plugin, player, current, player::closeDialog)));
         player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(actions.isEmpty()
                 ? DialogType.notice(close) : DialogType.multiAction(actions).columns(2).exitAction(close).build())));
+    }
+
+    private Component drawButtons(Page page, String screen, List<Entry> entries){
+        TextComponent.Builder view = Component.text().font(FONT).shadowColor(ShadowColor.none());
+        for (int slice = 0; slice < 3; slice++){
+            if (slice > 0){
+                view.append(Component.newline());
+            }
+            String title = "home".equals(screen) ? "Магазин BuildBorn" : page.title();
+            append(view, new Cell(slice == 1 ? title : "", slice == 1 ? "Платина · " + number(page.platinum()) : "",
+                    null, HEADER, PANEL_WIDTH), slice);
+            view.append(shift(1));
+        }
+        for (int i = 0; i < entries.size(); i += 2){
+            Entry right = i + 1 < entries.size() ? entries.get(i + 1) : null;
+            for (int slice = 0; slice < 3; slice++){
+                view.append(Component.newline());
+                append(view, cell(entries.get(i), BUTTON, LEFT, slice), slice);
+                append(view, cell(right, BUTTON, RIGHT, slice), slice);
+                view.append(shift(1));
+            }
+        }
+        return view.build();
     }
 
     private Component draw(JavaPlugin plugin, Player player, Page page, String screen, int index,
