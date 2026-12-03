@@ -5,6 +5,7 @@ import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
 import io.papermc.paper.registry.data.dialog.input.DialogInput;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.event.ClickCallback;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -811,8 +812,12 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                     });
                 }, ClickCallback.Options.builder().uses(1).build())).build();
         ActionButton close = ActionButton.builder(Component.text("Закрыть")).build();
+        // The vanilla client lays out form controls from the top of the scrollable body.
+        // The registration form has an extra input, so it needs less space above it.
+        int spacerLines = register ? 7 : 8;
+        DialogBody spacer = DialogBody.plainMessage(Component.text(" \n".repeat(spacerLines - 1) + " "));
         player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(Component.text(title)).inputs(inputs).build())
+                .base(DialogBase.builder(Component.text(title)).body(List.of(spacer)).inputs(inputs).build())
                 .type(DialogType.multiAction(List.of(submit, close), null, 2))));
     }
 
