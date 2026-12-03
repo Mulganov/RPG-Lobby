@@ -10,6 +10,11 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.scoreboard.Criteria;
+import org.bukkit.scoreboard.DisplaySlot;
+import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Score;
+import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Sign;
@@ -77,6 +82,14 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
         Bukkit.getPluginManager().registerEvents(this, this);
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            for (Player player: Bukkit.getOnlinePlayers()){
+                Session session = sessions.get(player.getUniqueId());
+                if (session != null && session.token != null){
+                    refreshSidebar(player, session);
+                }
+            }
+        }, 600L, 600L);
         Bukkit.getScheduler().runTaskTimer(this, this::reportAnalytics, 1L, 20L * 15);
     }
 
@@ -296,6 +309,14 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             player.sendMessage("Подожди, проверяем аккаунт.");
             return true;
         }
+        if (command.getName().equals("donate")){
+            if (session.token == null){
+                promptLogin(player, session);
+            }else{
+                store(player, session, Map.of());
+            }
+            return true;
+        }
         if (command.getName().equals("player")){
             changeRole(player, session, args);
             return true;
@@ -502,9 +523,66 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         });
     }
 
+    private void store(Player player, Session session, Map<String, String> input){
+        if (session.token == null || session.busy || sessions.get(player.getUniqueId()) != session){
+            return;
+        }
+        String token = session.token;
+        session.busy = true;
+        api.store(player, token, input).whenComplete((page, failure) -> onPlayer(player, session, () -> {
+            session.busy = false;
+            if (!token.equals(session.token)){
+                return;
+            }
+            if (page == null || page.buttons() == null){
+                player.sendMessage("Магазин недоступен. Проверь покупку через /donate.");
+                return;
+            }
+            refreshSidebar(player, session);
+            session.book.show(this, player, page, next -> store(player, session, next));
+        }));
+    }
+
+    private void refreshSidebar(Player player, Session session){
+        String token = session.token;
+        api.sidebar(player, token).whenComplete((response, failure) -> onPlayer(player, session, () -> {
+            if (!token.equals(session.token) || response == null){
+                return;
+            }
+            if ("invalid_session".equals(response.error())){
+                endSession(player, session);
+                return;
+            }
+            if (response.platinum() == null || response.privilege() == null){
+                return;
+            }
+            if (session.sidebar == null){
+                session.sidebar = Bukkit.getScoreboardManager().getNewScoreboard();
+                Objective objective = session.sidebar.registerNewObjective("lobby", Criteria.DUMMY,
+                        Component.text("MulganovCraft", NamedTextColor.GOLD));
+                objective.setDisplaySlot(DisplaySlot.SIDEBAR);
+                player.setScoreboard(session.sidebar);
+            }
+            Objective objective = session.sidebar.getObjective("lobby");
+            String rank = switch (response.privilege()){
+                case "NONE" -> "Игрок";
+                case "LEGEND" -> "Легенда";
+                case "TITAN" -> "Титан";
+                default -> response.privilege();
+            };
+            Score privilege = objective.getScore("rank");
+            privilege.setScore(2);
+            privilege.customName(Component.text("Привилегия: " + rank, NamedTextColor.GOLD));
+            Score balance = objective.getScore("platinum");
+            balance.setScore(1);
+            balance.customName(Component.text("Платина: " + response.platinum(), NamedTextColor.LIGHT_PURPLE));
+        }));
+    }
+
     private void openAuthenticated(Player player, Session session, String token){
         session.registered = true;
         session.token = token;
+        refreshSidebar(player, session);
         player.storeCookie(SESSION_COOKIE, token.getBytes(StandardCharsets.US_ASCII));
         openModes(player, session);
     }
@@ -607,6 +685,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private void endSession(Player player, Session session){
         closeModes(player, session);
         session.token = null;
+        if (session.sidebar != null){
+            player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
+            session.sidebar = null;
+        }
         promptLogin(player, session);
     }
 
@@ -641,6 +723,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static class Session {
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
+        private final DonateBook book = new DonateBook();
+        private Scoreboard sidebar;
         private String token;
         private String password;
         private Input input = Input.NONE;

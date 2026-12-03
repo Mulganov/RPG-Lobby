@@ -78,6 +78,20 @@ final class LobbyApi {
         return post("roles", body);
     }
 
+    CompletableFuture<Response> sidebar(Player player, String session){
+        Map<String, String> body = playerInput(player);
+        body.put("session", session);
+        return post("sidebar", body);
+    }
+
+    CompletableFuture<DonateBook.Page> store(Player player, String session, Map<String, String> input){
+        Map<String, String> body = playerInput(player);
+        body.putAll(input);
+        body.put("session", session);
+        return send("store", body).thenApply(http -> http.statusCode() == 200
+                ? GSON.fromJson(http.body(), DonateBook.Page.class) : null);
+    }
+
     private Map<String, String> playerInput(Player player){
         Map<String, String> body = new HashMap<>();
         body.put("name", player.getName());
@@ -112,7 +126,7 @@ final class LobbyApi {
     }
 
     record Response(String session, String ticket, String error, boolean authenticated, Boolean registered, List<Mode> modes,
-                    String host, int port, boolean ok) {
+                    String host, int port, boolean ok, String privilege, Long platinum) {
     }
 
     record Mode(String serverId, String name, String serverName, String environment, boolean online, int onlinePlayers,

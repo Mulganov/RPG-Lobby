@@ -1,0 +1,214 @@
+package com.mgames.minecraft.rpg.lobby;
+
+import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.data.dialog.ActionButton;
+import io.papermc.paper.registry.data.dialog.DialogBase;
+import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
+import io.papermc.paper.registry.data.dialog.type.DialogType;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import net.kyori.adventure.resource.ResourcePackStatus;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+final class DonateBook {
+    record Button(String label, String url, String page, String buy, String request) {}
+    record Order(String id, String key) {}
+    record Page(String title, String site, long platinum, String message, boolean purchases, Order pending, List<Button> buttons) {}
+
+    private boolean requested;
+    private volatile boolean illustrated;
+    private int generation;
+
+    void show(JavaPlugin plugin, Player player, Page page, Consumer<Map<String, String>> select){
+        int current = ++generation;
+        if (!requested && page.site().startsWith("https://")){
+            requested = true;
+            ResourcePackInfo pack = ResourcePackInfo.resourcePackInfo()
+                    .uri(URI.create(page.site() + "/assets/donate-book.zip"))
+                    .hash("3ce560cf44daa0dfeab395feb4879750985e66d6").build();
+            player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack).replace(false)
+                    .required(false).prompt(Component.text("Оформление торговой книги BuildBorn"))
+                    .callback((id, status, audience) -> {
+                        if (status.intermediate()){
+                            return;
+                        }
+                        illustrated = status == ResourcePackStatus.SUCCESSFULLY_LOADED;
+                        player.getScheduler().run(plugin, task -> {
+                            if (generation == current){
+                                render(plugin, player, page, select, 0);
+                            }
+                        }, null);
+                    }).build());
+            player.getScheduler().runDelayed(plugin, task -> {
+                if (generation == current){
+                    render(plugin, player, page, select, 0);
+                }
+            }, null, 120L);
+            return;
+        }
+
+        render(plugin, player, page, select, 0);
+    }
+
+    private record Entry(String label, ClickEvent click) {}
+
+    private static final Key FONT = Key.key("bb_store", "book");
+    private static final int PAGE_SIZE = 6;
+
+    private void render(JavaPlugin plugin, Player player, Page page, Consumer<Map<String, String>> select, int index){
+        int current = ++generation;
+        List<Entry> entries = new ArrayList<>();
+        for (Button button: page.buttons()){
+            ClickEvent click;
+            if (button.url() != null){
+                click = ClickEvent.openUrl(button.url());
+            }else{
+                Map<String, String> input = button.buy() == null ? Map.of("page", button.page())
+                        : Map.of("buy", button.buy(), "request", button.request());
+                click = action(plugin, player, current, () -> select.accept(input));
+            }
+            entries.add(new Entry(button.label(), click));
+        }
+        int spreads = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        List<Entry> visible = entries.subList(index * PAGE_SIZE, Math.min(entries.size(), (index + 1) * PAGE_SIZE));
+        Entry prev = index == 0 ? null : new Entry("← Назад", action(plugin, player, current,
+                () -> render(plugin, player, page, select, index - 1)));
+        Entry next = index + 1 >= spreads ? null : new Entry("Дальше →", action(plugin, player, current,
+                () -> render(plugin, player, page, select, index + 1)));
+        List<DialogBody> body = new ArrayList<>();
+        List<ActionButton> buttons = new ArrayList<>();
+        if (illustrated){
+            body.add(DialogBody.plainMessage(spread(page, visible, prev, next, index, 0), 325));
+        }else{
+            body.add(DialogBody.plainMessage(Component.text(page.title() + "   •   " + page.platinum()
+                    + " пл.   •   " + (index + 1) + "/" + spreads, NamedTextColor.GOLD)));
+            for (Entry entry: visible){
+                buttons.add(button(entry));
+            }
+            if (prev != null){
+                buttons.add(button(prev));
+            }
+            if (next != null){
+                buttons.add(button(next));
+            }
+        }
+        if (page.message() != null){
+            body.add(DialogBody.plainMessage(Component.text(page.message(), NamedTextColor.YELLOW), 300));
+        }
+        if (!page.purchases()){
+            body.add(DialogBody.plainMessage(Component.text("Покупки за платину доступны в основном лобби и PROD BuildBorn."), 300));
+        }
+        DialogBase base = DialogBase.builder(Component.text("Магазин BuildBorn", NamedTextColor.GOLD))
+                .pause(false).body(body).build();
+        ActionButton close = ActionButton.create(Component.text("Закрыть книгу"), null, 110, null);
+        player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(buttons.isEmpty()
+                ? DialogType.notice(close) : DialogType.multiAction(buttons).columns(2).exitAction(close).build())));
+    }
+
+    private ClickEvent action(JavaPlugin plugin, Player player, int current, Runnable go){
+        return ClickEvent.callback(audience -> {
+            if (audience != player){
+                return;
+            }
+            player.getScheduler().run(plugin, task -> {
+                if (current != generation){
+                    return;
+                }
+                int turn = ++generation;
+                player.playSound(player.getLocation(), "minecraft:item.book.page_turn", 0.65f, 1f);
+                if (!illustrated){
+                    go.run();
+                    return;
+                }
+                for (int frame = 1; frame <= 3; frame++){
+                    final int image = frame;
+                    player.getScheduler().runDelayed(plugin, tick -> {
+                        if (generation == turn){
+                            DialogBase base = DialogBase.builder(Component.text("Магазин BuildBorn"))
+                                    .pause(false).canCloseWithEscape(false)
+                                    .body(List.of(DialogBody.plainMessage(spread(null, List.of(), null, null, 0, image), 325))).build();
+                            player.showDialog(Dialog.create(builder -> builder.empty().base(base)
+                                    .type(DialogType.notice(ActionButton.create(Component.text("…"), null, 30, null)))));
+                        }
+                    }, null, frame);
+                }
+                player.getScheduler().runDelayed(plugin, tick -> {
+                    if (generation == turn){
+                        player.closeDialog();
+                        go.run();
+                    }
+                }, null, 4L);
+            }, null);
+        });
+    }
+
+    private static ActionButton button(Entry entry){
+        return ActionButton.create(Component.text(entry.label(), NamedTextColor.YELLOW), null, 150,
+                DialogAction.staticAction(entry.click()));
+    }
+
+    private static Component spread(Page page, List<Entry> entries, Entry prev, Entry next, int index, int frame){
+        net.kyori.adventure.text.TextComponent.Builder body = Component.text().font(FONT).shadowColor(net.kyori.adventure.text.format.ShadowColor.none());
+        for (int row = 0; row < 16; row++){
+            if (row > 0){
+                body.append(Component.newline());
+            }
+            for (int col = 0; col < 2; col++){
+                String label = "";
+                Entry link = null;
+                if (page != null){
+                    if (row == 3){
+                        label = col == 0 ? page.title() : "Платина · " + page.platinum();
+                    }else if (row >= 5 && row < 11){
+                        int slot = ((row - 5) / 2) * 2 + col;
+                        if (slot < entries.size()){
+                            link = entries.get(slot);
+                            String text = link.label();
+                            // A two-line label leaves room for both the item name and its price.
+                            int split = Math.min(17, text.length());
+                            if (split < text.length() && text.lastIndexOf(' ', split) > 0){
+                                split = text.lastIndexOf(' ', split);
+                            }
+                            label = (row % 2 == 1 ? text.substring(0, split) : text.substring(split).strip());
+                        }
+                    }else if (row == 12){
+                        link = col == 0 ? prev : next;
+                        label = link == null ? "" : link.label();
+                    }else if (row == 13){
+                        label = Integer.toString(index * 2 + col + 1);
+                    }
+                }
+                if (label.length() > 17){
+                    label = label.substring(0, 16) + "…";
+                }
+                Component tile = Component.text(Character.toString(0xe000 + frame * 32 + row * 2 + col))
+                        .append(shift(-161));
+                int x = (160 - label.length() * 8) / 2;
+                tile = tile.append(shift(x)).append(Component.text(label,
+                        net.kyori.adventure.text.format.TextColor.color(link == null ? 0x55321b : 0x75232a)))
+                        .append(shift(160 - x - label.length() * 8));
+                if (link != null){
+                    tile = tile.clickEvent(link.click()).hoverEvent(Component.text(link.label()));
+                }
+                body.append(tile);
+            }
+        }
+        return body.build();
+    }
+
+    private static Component shift(int pixels){
+        return Component.text(Character.toString(0xe500 + pixels)).font(FONT);
+    }
+}
