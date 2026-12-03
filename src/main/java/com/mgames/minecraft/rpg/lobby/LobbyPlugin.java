@@ -692,11 +692,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         });
                     }
                 }, ClickCallback.Options.builder().uses(1).build())).build();
-        choices.add(calibrationButton(player, session, revision, "Подбор по меткам", () -> {
-
-            showCalibration(player, session, current, 1920);
-            requestStorePack(player, session);
-        }));
+        choices.add(calibrationButton(player, session, revision, "По картинке", () -> openCalibration(player, session, current)));
         choices.add(help);
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Размер интерфейса"))
@@ -718,29 +714,43 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 }, ClickCallback.Options.builder().uses(1).build())).build();
     }
 
-    private void showCalibration(Player player, Session session, int scale, int width){
+    private void openCalibration(Player player, Session session, int scale){
+        if (session.calibrationPackLoaded){
+            showCalibration(player, session, scale);
+            return;
+        }
+        int revision = ++session.dialogRevision;
+        var back = calibrationButton(player, session, revision, "Назад", () -> showScalePicker(player, session));
+        player.showDialog(Dialog.create(builder -> builder.empty()
+                .base(DialogBase.builder(Component.text("Загрузка рисунка…")).build())
+                .type(DialogType.multiAction(List.of(back), null, 1))));
+        var pack = ResourcePackInfo.resourcePackInfo().uri(api.donateMenuPack().resolve("/assets/lobby-gui-calibration.zip"))
+                .hash("e4cd07f0e9ab27efebc9842b0505918dd048bd8d").build();
+        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack).replace(false).required(false)
+                .callback((id, status, audience) -> {
+                    if (status.intermediate()) return;
+                    onPlayer(player, session, () -> {
+                        session.calibrationPackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED;
+                        if (session.dialogRevision != revision) return;
+                        if (session.calibrationPackLoaded){
+                            showCalibration(player, session, scale);
+                        }else{
+                            player.sendMessage("Рисунок недоступен. Выбери масштаб из настроек Minecraft.");
+                            showScalePicker(player, session);
+                        }
+                    });
+                }).build());
+    }
+
+    private void showCalibration(Player player, Session session, int scale){
         int revision = ++session.dialogRevision;
         List<ActionButton> buttons = new ArrayList<>();
         for (int i = 1; i <= 4; i++){
             int candidate = i;
-            buttons.add(ActionButton.builder(Component.text(Integer.toString(i),
-                            i == scale ? NamedTextColor.GREEN : NamedTextColor.WHITE)).width(92)
-                    .action(DialogAction.customClick((view, audience) -> {
-                        if (audience != player) return;
-                        String input = view.getText("width");
-                        onPlayer(player, session, () -> {
-                            if (session.dialogRevision != revision || session.busy) return;
-                            if (input == null || !input.matches("[0-9]{3,5}")
-                                    || Integer.parseInt(input) < 320 || Integer.parseInt(input) > 16384){
-                                player.sendMessage("Укажи ширину игровой области от 320 до 16384 пикселей.");
-                                showCalibration(player, session, scale, width);
-                                return;
-                            }
-                            showCalibration(player, session, candidate, Integer.parseInt(input));
-                        });
-                    }, ClickCallback.Options.builder().uses(1).build())).build());
+            buttons.add(calibrationButton(player, session, revision, (candidate == scale ? "✓ " : "") + candidate,
+                    () -> showCalibration(player, session, candidate)));
         }
-        buttons.add(calibrationButton(player, session, revision, "Сохранить · " + scale, () -> {
+        buttons.add(calibrationButton(player, session, revision, "ОК", () -> {
 
             session.selectedScale = scale;
             if (session.token == null){
@@ -751,35 +761,26 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }
         }));
         buttons.add(calibrationButton(player, session, revision, "Назад", () -> showScalePicker(player, session)));
-        // At the matching client scale the marker centres are half a physical window apart.
-        int distance = Math.round(width / (2f * scale));
-        List<DialogBody> body = new ArrayList<>();
-        body.add(DialogBody.plainMessage(Component.text("Укажи ширину окна игры в пикселях и нажми 1–4. Подбери вариант, где метки стоят на четверти и трёх четвертях ширины окна."), 245));
-        if (distance > 1000){
-            body.add(DialogBody.plainMessage(Component.text("Метки слишком далеко для предпросмотра. Сверь масштаб в настройках Minecraft.")));
-        }else{
-            boolean packed = Boolean.TRUE.equals(session.storePackLoaded);
-            Component marker = packed ? Component.text("\uF280").font(net.kyori.adventure.key.Key.key("bb_store", "merchant_book"))
-                    : Component.text("|", NamedTextColor.AQUA);
-            Component gap = packed ? calibrationSpace(distance - 11)
-                    : Component.text(" ".repeat(Math.max(0, Math.round((distance - 2) / 4f))));
-            body.add(DialogBody.plainMessage(marker.append(gap).append(marker), Math.min(1024, distance + 20)));
+        // The bitmap's texel density identifies the actual client scale in the font shader.
+        // Keep the row width constant while moving the visible glyph relative to its centre.
+        var row = Component.text().font(net.kyori.adventure.key.Key.key("mc_lobby", "calibration"))
+                .shadowColor(net.kyori.adventure.text.format.ShadowColor.none());
+        for (int offset = -3; offset <= 3; offset++){
+            int actual = scale + offset;
+            if (actual >= 1 && actual <= 4){
+                row.append(Component.text("\uE001", net.kyori.adventure.text.format.TextColor.color(253, 59, 200 + actual)));
+            }else{
+                row.append(Component.text("\uE002"));
+            }
+            if (offset < 3) row.append(Component.text("\uE002"));
         }
         player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(Component.text("Калибровка · " + scale))
-                        .body(body).inputs(List.of(DialogInput.text("width", Component.text("Ширина окна, пикс."))
-                                .initial(Integer.toString(width)).maxLength(5).build())).build())
+                .base(DialogBase.builder(Component.text("Подбор по картинке"))
+                        .body(List.of(DialogBody.plainMessage(Component.text("Переключай 1–4. Когда ромб окажется точно под стрелкой, нажми ОК."), 215),
+                                DialogBody.plainMessage(Component.text("▼", NamedTextColor.GOLD)),
+                                DialogBody.plainMessage(row.build())))
+                        .build())
                 .type(DialogType.multiAction(buttons, null, 2))));
-    }
-
-    private Component calibrationSpace(int pixels){
-        StringBuilder spaces = new StringBuilder();
-        while (pixels > 0){
-            int step = Math.min(512, pixels);
-            spaces.append((char) (0xe500 + step));
-            pixels -= step;
-        }
-        return Component.text(spaces.toString()).font(net.kyori.adventure.key.Key.key("bb_store", "merchant_book"));
     }
 
     private void showScaleHelp(Player player, Session session){
@@ -999,6 +1000,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static class Session {
         private Integer selectedScale;
         private int dialogRevision;
+        private boolean calibrationPackLoaded;
         private boolean storePackRequested;
         private Boolean storePackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
