@@ -583,7 +583,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         session.storePackRequested = true;
         ResourcePackInfo storePack = ResourcePackInfo.resourcePackInfo()
-                .uri(api.donateMenuPack()).hash("20bcdb70cae1d8b09e03578766a5bd75e732b1e4").build();
+                .uri(api.donateMenuPack()).hash("917d96560e916bf8cf3f779ea741a9cd06446e55").build();
         player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(storePack)
                 .replace(false).required(false)
                 .callback((id, status, audience) -> {

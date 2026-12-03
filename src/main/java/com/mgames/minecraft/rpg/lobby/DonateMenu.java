@@ -333,7 +333,7 @@ final class DonateMenu {
     }
 
     private static void header(TextComponent.Builder view, Page page, int slice){
-        append(view, new Cell("", "", null, HEADER, LEFT), slice);
+        append(view, new Cell(slice == 1 ? "Магазин BuildBorn" : "", "", null, HEADER, LEFT), slice);
         String balance = slice == 1 ? number(page.platinum()) + " пл." : "";
         append(view, new Cell("", balance, null, HEADER, RIGHT), slice);
     }
@@ -350,10 +350,10 @@ final class DonateMenu {
         boolean offer = width == LEFT && !price.isEmpty();
         int priceX = width - 9 - price.length() * CHAR_WIDTH;
         int maxLabel = price.isEmpty() ? width - 12 : (offer ? Math.min(96, priceX - 30) : priceX - 15);
-        String label = fit(cell.label(), maxLabel / CHAR_WIDTH);
+        String label = fit(cell.label(), maxLabel);
         boolean icon = label.length() == 1 && label.charAt(0) >= 0xf000 && label.charAt(0) < 0xf014;
-        int textWidth = icon ? 46 : label.length() * CHAR_WIDTH;
-        int start = price.isEmpty() ? (width - textWidth) / 2 : offer ? 27 : 12;
+        int textWidth = icon ? 46 : textWidth(label);
+        int start = cell.style() == HEADER && width == LEFT ? 9 : price.isEmpty() ? (width - textWidth) / 2 : offer ? 27 : 12;
         Component part = Component.text(Character.toString(tile)).append(shift(-(width + 1)))
                 .append(shift(start)).append(Component.text(label, icon ? NamedTextColor.WHITE : INK));
         int used = start + textWidth;
@@ -390,7 +390,30 @@ final class DonateMenu {
     }
 
     private static String fit(String text, int limit){
-        return text.length() <= limit ? text : text.substring(0, Math.max(0, limit - 1)) + "…";
+        if (textWidth(text) <= limit){
+            return text;
+        }
+        int end = 0;
+        int remaining = limit - 2 * CHAR_WIDTH;
+        while (end < text.length() && remaining >= glyphWidth(text.charAt(end))){
+            remaining -= glyphWidth(text.charAt(end++));
+        }
+        return text.substring(0, end) + "…";
+    }
+
+    private static int textWidth(String text){
+        int width = 0;
+        for (int i = 0; i < text.length(); i++){
+            width += glyphWidth(text.charAt(i));
+        }
+        return width;
+    }
+
+    private static int glyphWidth(char ch){
+        return switch (ch){
+            case '←', '→', '↗', '…' -> 2 * CHAR_WIDTH;
+            default -> CHAR_WIDTH;
+        };
     }
 
     private static String number(long value){
