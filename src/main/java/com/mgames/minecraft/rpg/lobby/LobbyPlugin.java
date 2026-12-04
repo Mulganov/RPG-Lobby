@@ -574,7 +574,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         session.lobbyPackRequested = true;
         ResourcePackInfo lobbyPack = ResourcePackInfo.resourcePackInfo()
-                .uri(api.lobbyPack()).hash("d7e46910af00cf02271e0ad7a926990bf893d4fb").build();
+                .uri(api.lobbyPack()).hash("ebf4b7c0650f51558931ab3d645a9b539e28e6b0").build();
         player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(lobbyPack)
                 .replace(false).required(false)
                 .callback((id, status, audience) -> {
@@ -758,6 +758,11 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         var row = Component.text().font(net.kyori.adventure.key.Key.key("mc_lobby", "calibration"))
                 .shadowColor(net.kyori.adventure.text.format.ShadowColor.none());
         for (int offset = -3; offset <= 3; offset++){
+            if (offset == 0){
+                // The negative advances draw the wider target over the middle cell
+                // and return the cursor to its original position for the moving diamond.
+                row.append(Component.text("\uE006\uE005\uE007", NamedTextColor.WHITE));
+            }
             int actual = scale + offset;
             if (actual >= 1 && actual <= 4){
                 row.append(Component.text("\uE001", net.kyori.adventure.text.format.TextColor.color(253, 59, 200 + actual)));
@@ -772,10 +777,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Размер интерфейса"))
                         .body(List.of(
-                                DialogBody.plainMessage(Component.text("\n\nНажимай цифры от 1 до 4.\nПоставь ромб под жёлтую стрелку."), 220),
+                                DialogBody.plainMessage(Component.text("\n\nНажимай цифры от 1 до 4.\nСовмести ромб с белым контуром."), 220),
                                 DialogBody.plainMessage(target.append(Component.text("\n \n ").font(net.kyori.adventure.key.Key.key("minecraft", "default"))), 210),
                                 DialogBody.plainMessage(row.build().append(Component.text("\n \n ").font(net.kyori.adventure.key.Key.key("minecraft", "default"))), 210),
-                                DialogBody.plainMessage(Component.text("Ромб под стрелкой? Нажми ОК."), 220)))
+                                DialogBody.plainMessage(Component.text("Ромб внутри контура? Нажми ОК."), 220)))
                         .build())
                 .type(DialogType.multiAction(buttons, null, 2))));
     }

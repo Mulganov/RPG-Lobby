@@ -38,7 +38,7 @@ final class LobbyApi {
     }
 
     URI lobbyPack(){
-        return URI.create(baseUrl + "/assets/lobby-main-v6.zip");
+        return URI.create(baseUrl + "/assets/lobby-main-v7.zip");
     }
 
     CompletableFuture<Response> account(Player player){
