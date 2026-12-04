@@ -562,25 +562,30 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 return;
             }
             refreshSidebar(player, session);
-            requestStorePack(player, session);
+            requestLobbyPack(player, session);
             session.storeMenu.show(this, player, page, input.getOrDefault("page", "home"), spread, guiScale(player),
-                    () -> session.storePackLoaded, (next, index) -> store(player, session, next, index));
+                    () -> session.lobbyPackLoaded, (next, index) -> store(player, session, next, index));
         }));
     }
 
-    private void requestStorePack(Player player, Session session){
-        if (session.storePackRequested){
+    private void requestLobbyPack(Player player, Session session){
+        if (session.lobbyPackRequested){
             return;
         }
-        session.storePackRequested = true;
-        ResourcePackInfo storePack = ResourcePackInfo.resourcePackInfo()
-                .uri(api.donateMenuPack()).hash("c77dfcbe1b48c75efb45cc0b8682105a15b1fa30").build();
-        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(storePack)
+        session.lobbyPackRequested = true;
+        ResourcePackInfo lobbyPack = ResourcePackInfo.resourcePackInfo()
+                .uri(api.lobbyPack()).hash("7e031fbad0eb3576cd6af4544763b91debda0216").build();
+        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(lobbyPack)
                 .replace(false).required(false)
                 .callback((id, status, audience) -> {
                     if (!status.intermediate()){
-                        onPlayer(player, session,
-                                () -> session.storePackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED);
+                        onPlayer(player, session, () -> {
+                            session.lobbyPackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED;
+                            if (session.pendingScaleRevision == session.dialogRevision){
+                                session.pendingScaleRevision = -1;
+                                showScalePicker(player, session);
+                            }
+                        });
                     }
                 })
                 .build());
@@ -655,6 +660,22 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void showScalePicker(Player player, Session session){
+        if (Boolean.TRUE.equals(session.lobbyPackLoaded)){
+            showCalibration(player, session, session.selectedScale == null ? 2 : session.selectedScale);
+        }else if (Boolean.FALSE.equals(session.lobbyPackLoaded)){
+            showManualScalePicker(player, session);
+        }else{
+            int revision = ++session.dialogRevision;
+            session.pendingScaleRevision = revision;
+            var manual = calibrationButton(player, session, revision, "Выбрать вручную", () -> showManualScalePicker(player, session));
+            player.showDialog(Dialog.create(builder -> builder.empty()
+                    .base(DialogBase.builder(Component.text("Загрузка рисунка…")).build())
+                    .type(DialogType.multiAction(List.of(manual), null, 1))));
+            requestLobbyPack(player, session);
+        }
+    }
+
+    private void showManualScalePicker(Player player, Session session){
         int revision = ++session.dialogRevision;
 
         int current = session.selectedScale == null ? 2 : session.selectedScale;
@@ -692,7 +713,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         });
                     }
                 }, ClickCallback.Options.builder().uses(1).build())).build();
-        choices.add(calibrationButton(player, session, revision, "По картинке", () -> openCalibration(player, session, current)));
         choices.add(help);
         player.showDialog(Dialog.create(builder -> builder.empty()
                 .base(DialogBase.builder(Component.text("Размер интерфейса"))
@@ -714,34 +734,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 }, ClickCallback.Options.builder().uses(1).build())).build();
     }
 
-    private void openCalibration(Player player, Session session, int scale){
-        if (session.calibrationPackLoaded){
-            showCalibration(player, session, scale);
-            return;
-        }
-        int revision = ++session.dialogRevision;
-        var back = calibrationButton(player, session, revision, "Назад", () -> showScalePicker(player, session));
-        player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(Component.text("Загрузка рисунка…")).build())
-                .type(DialogType.multiAction(List.of(back), null, 1))));
-        var pack = ResourcePackInfo.resourcePackInfo().uri(api.donateMenuPack().resolve("/assets/lobby-gui-calibration.zip"))
-                .hash("e4cd07f0e9ab27efebc9842b0505918dd048bd8d").build();
-        player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack).replace(false).required(false)
-                .callback((id, status, audience) -> {
-                    if (status.intermediate()) return;
-                    onPlayer(player, session, () -> {
-                        session.calibrationPackLoaded = status == ResourcePackStatus.SUCCESSFULLY_LOADED;
-                        if (session.dialogRevision != revision) return;
-                        if (session.calibrationPackLoaded){
-                            showCalibration(player, session, scale);
-                        }else{
-                            player.sendMessage("Рисунок недоступен. Выбери масштаб из настроек Minecraft.");
-                            showScalePicker(player, session);
-                        }
-                    });
-                }).build());
-    }
-
     private void showCalibration(Player player, Session session, int scale){
         int revision = ++session.dialogRevision;
         List<ActionButton> buttons = new ArrayList<>();
@@ -760,7 +752,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 openModes(player, session);
             }
         }));
-        buttons.add(calibrationButton(player, session, revision, "Назад", () -> showScalePicker(player, session)));
+        buttons.add(calibrationButton(player, session, revision, "Где посмотреть?", () -> showScaleHelp(player, session)));
         // The bitmap's texel density identifies the actual client scale in the font shader.
         // Keep the row width constant while moving the visible glyph relative to its centre.
         var row = Component.text().font(net.kyori.adventure.key.Key.key("mc_lobby", "calibration"))
@@ -1000,9 +992,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static class Session {
         private Integer selectedScale;
         private int dialogRevision;
-        private boolean calibrationPackLoaded;
-        private boolean storePackRequested;
-        private Boolean storePackLoaded;
+        private int pendingScaleRevision = -1;
+        private boolean lobbyPackRequested;
+        private Boolean lobbyPackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
         private final DonateMenu storeMenu = new DonateMenu();
