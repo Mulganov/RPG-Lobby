@@ -574,7 +574,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         session.lobbyPackRequested = true;
         ResourcePackInfo lobbyPack = ResourcePackInfo.resourcePackInfo()
-                .uri(api.lobbyPack()).hash("7e031fbad0eb3576cd6af4544763b91debda0216").build();
+                .uri(api.lobbyPack()).hash("d7e46910af00cf02271e0ad7a926990bf893d4fb").build();
         player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(lobbyPack)
                 .replace(false).required(false)
                 .callback((id, status, audience) -> {
@@ -764,13 +764,18 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }else{
                 row.append(Component.text("\uE002"));
             }
-            if (offset < 3) row.append(Component.text("\uE002"));
         }
+        var target = Component.text("\uE004").font(net.kyori.adventure.key.Key.key("mc_lobby", "calibration"))
+                .shadowColor(net.kyori.adventure.text.format.ShadowColor.none());
+        // Bitmap glyphs extend below the normal text baseline. Reserve the following
+        // lines in the dialog layout so both markers stay clear of the controls.
         player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(Component.text("Подбор по картинке"))
-                        .body(List.of(DialogBody.plainMessage(Component.text("Переключай 1–4. Когда ромб окажется точно под стрелкой, нажми ОК."), 215),
-                                DialogBody.plainMessage(Component.text("▼", NamedTextColor.GOLD)),
-                                DialogBody.plainMessage(row.build())))
+                .base(DialogBase.builder(Component.text("Размер интерфейса"))
+                        .body(List.of(
+                                DialogBody.plainMessage(Component.text("\n\nНажимай цифры от 1 до 4.\nПоставь ромб под жёлтую стрелку."), 220),
+                                DialogBody.plainMessage(target.append(Component.text("\n \n ").font(net.kyori.adventure.key.Key.key("minecraft", "default"))), 210),
+                                DialogBody.plainMessage(row.build().append(Component.text("\n \n ").font(net.kyori.adventure.key.Key.key("minecraft", "default"))), 210),
+                                DialogBody.plainMessage(Component.text("Ромб под стрелкой? Нажми ОК."), 220)))
                         .build())
                 .type(DialogType.multiAction(buttons, null, 2))));
     }
