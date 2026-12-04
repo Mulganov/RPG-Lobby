@@ -13,5 +13,3 @@ commands:
   player:
     description: Управлять ролями тестеров
     usage: /player role <add|remove> <роль> <ник>
-  donate:
-    description: Открыть торговую книгу BuildBorn

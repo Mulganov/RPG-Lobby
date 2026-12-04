@@ -88,14 +88,6 @@ final class LobbyApi {
         return post("sidebar", body);
     }
 
-    CompletableFuture<DonateMenu.Page> store(Player player, String session, Map<String, String> input){
-        Map<String, String> body = playerInput(player);
-        body.putAll(input);
-        body.put("session", session);
-        return send("store", body).thenApply(http -> http.statusCode() == 200
-                ? GSON.fromJson(http.body(), DonateMenu.Page.class) : null);
-    }
-
     private Map<String, String> playerInput(Player player){
         Map<String, String> body = new HashMap<>();
         body.put("name", player.getName());

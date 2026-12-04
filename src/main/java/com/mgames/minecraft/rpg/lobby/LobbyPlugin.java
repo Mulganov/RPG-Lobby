@@ -322,14 +322,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             player.sendMessage("Подожди, проверяем аккаунт.");
             return true;
         }
-        if (command.getName().equals("donate")){
-            if (session.token == null){
-                promptLogin(player, session);
-            }else{
-                store(player, session, Map.of());
-            }
-            return true;
-        }
         if (command.getName().equals("player")){
             changeRole(player, session, args);
             return true;
@@ -539,33 +531,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 action.run();
             }
         });
-    }
-
-    private void store(Player player, Session session, Map<String, String> input){
-        store(player, session, input, 0);
-    }
-
-    private void store(Player player, Session session, Map<String, String> input, int spread){
-        if (session.token == null || session.busy || sessions.get(player.getUniqueId()) != session){
-            return;
-        }
-        String token = session.token;
-        session.busy = true;
-        api.store(player, token, input).whenComplete((page, failure) -> onPlayer(player, session, () -> {
-            session.busy = false;
-            if (!token.equals(session.token)){
-                return;
-            }
-            if (page == null || page.buttons() == null){
-                player.closeDialog();
-                player.sendMessage("Магазин недоступен. Проверь покупку через /donate.");
-                return;
-            }
-            refreshSidebar(player, session);
-            requestLobbyPack(player, session);
-            session.storeMenu.show(this, player, page, input.getOrDefault("page", "home"), spread, guiScale(player),
-                    () -> session.lobbyPackLoaded, (next, index) -> store(player, session, next, index));
-        }));
     }
 
     private void requestLobbyPack(Player player, Session session){
@@ -1007,7 +972,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Boolean lobbyPackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
-        private final DonateMenu storeMenu = new DonateMenu();
         private Scoreboard sidebar;
         private boolean adminPrefix;
         private String token;
