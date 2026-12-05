@@ -595,11 +595,16 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }else{
                 session.sidebar.resetScores("staff_role");
             }
-            if (session.adminPrefix != response.admin()){
-                session.adminPrefix = response.admin();
-                player.playerListName(session.adminPrefix
-                        ? Component.text("[ADMIN] ", NamedTextColor.RED).append(Component.text(player.getName(), NamedTextColor.WHITE))
-                        : null);
+            Component prefix = Component.empty();
+            if (response.admin()) prefix = prefix.append(Component.text("[ADMIN] ", NamedTextColor.RED));
+            if (!"NONE".equals(response.privilege())){
+                prefix = prefix.append(Component.text("[" + rank + "] ", NamedTextColor.GOLD));
+            }
+            Component listName = response.admin() || !"NONE".equals(response.privilege())
+                    ? prefix.append(Component.text(player.getName(), NamedTextColor.WHITE)) : null;
+            if (!java.util.Objects.equals(session.listName, listName)){
+                player.playerListName(listName);
+                session.listName = listName;
             }
             Score balance = objective.getScore("platinum");
             balance.setScore(1);
@@ -867,9 +872,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private void endSession(Player player, Session session){
         closeModes(player, session);
         session.token = null;
-        if (session.adminPrefix){
+        if (session.listName != null){
             player.playerListName(null);
-            session.adminPrefix = false;
+            session.listName = null;
         }
         if (session.sidebar != null){
             player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
@@ -973,7 +978,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
         private Scoreboard sidebar;
-        private boolean adminPrefix;
+        private Component listName;
         private String token;
         private String password;
         private Input input = Input.NONE;
