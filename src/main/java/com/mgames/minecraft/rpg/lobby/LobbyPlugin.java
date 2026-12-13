@@ -56,6 +56,7 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -94,14 +95,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
         Bukkit.getPluginManager().registerEvents(this, this);
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
-            for (Player player: Bukkit.getOnlinePlayers()){
-                Session session = sessions.get(player.getUniqueId());
-                if (session != null && session.token != null){
-                    refreshSidebar(player, session);
-                }
-            }
-        }, 600L, 600L);
         Bukkit.getScheduler().runTaskTimer(this, this::reportAnalytics, 1L, 20L * 15);
     }
 
@@ -136,7 +129,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         for (int x = -PLATFORM_RADIUS; x <= PLATFORM_RADIUS; x++){
             for (int z = -PLATFORM_RADIUS; z <= PLATFORM_RADIUS; z++){
                 Material block = Math.max(Math.abs(x), Math.abs(z)) == PLATFORM_RADIUS ? Material.SEA_LANTERN : Material.SMOOTH_STONE;
-                world.getBlockAt(x, SPAWN_Y - 1, z).setType(block, false);
+                Block floor = world.getBlockAt(x, SPAWN_Y - 1, z);
+                if (floor.getType() != block){
+                    floor.setType(block, false);
+                }
             }
         }
         for (BlockFace side: List.of(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST, BlockFace.EAST)){
@@ -191,7 +187,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event){
-        sessions.remove(event.getPlayer().getUniqueId());
+        Session session = sessions.remove(event.getPlayer().getUniqueId());
+        if (session != null){
+            session.stopSidebarRefresh();
+        }
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -576,7 +575,23 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 objective.setDisplaySlot(DisplaySlot.SIDEBAR);
                 player.setScoreboard(session.sidebar);
             }
+            boolean rankChanged = !response.privilege().equals(session.sidebarPrivilege) || response.admin() != session.sidebarAdmin;
+            boolean balanceChanged = !response.platinum().equals(session.sidebarPlatinum);
+            if (!rankChanged && !balanceChanged){
+                return;
+            }
+
             Objective objective = session.sidebar.getObjective("lobby");
+            if (balanceChanged){
+                Score balance = objective.getScore("platinum");
+                balance.setScore(1);
+                balance.customName(Component.text("Платина: " + response.platinum(), NamedTextColor.LIGHT_PURPLE));
+                session.sidebarPlatinum = response.platinum();
+            }
+            if (!rankChanged){
+                return;
+            }
+
             String rank = switch (response.privilege()){
                 case "NONE" -> "Игрок";
                 case "LEGEND" -> "Легенда";
@@ -606,9 +621,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 player.playerListName(listName);
                 session.listName = listName;
             }
-            Score balance = objective.getScore("platinum");
-            balance.setScore(1);
-            balance.customName(Component.text("Платина: " + response.platinum(), NamedTextColor.LIGHT_PURPLE));
+            session.sidebarPrivilege = response.privilege();
+            session.sidebarAdmin = response.admin();
         }));
     }
 
@@ -616,6 +630,17 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         session.registered = true;
         session.token = token;
         refreshSidebar(player, session);
+
+        // Период отсчитывается от входа игрока, чтобы не опрашивать Cloud за всё лобби в один тик.
+        session.stopSidebarRefresh();
+        session.sidebarRefresh = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (sessions.get(player.getUniqueId()) != session || session.token == null || !player.isOnline()){
+                session.stopSidebarRefresh();
+                return;
+            }
+            refreshSidebar(player, session);
+        }, 600L, 600L);
+
         player.storeCookie(SESSION_COOKIE, token.getBytes(StandardCharsets.US_ASCII));
         if (session.selectedScale != null){
             player.getPersistentDataContainer().set(GUI_SCALE, PersistentDataType.INTEGER, session.selectedScale);
@@ -871,6 +896,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
     private void endSession(Player player, Session session){
         closeModes(player, session);
+        session.stopSidebarRefresh();
         session.token = null;
         if (session.listName != null){
             player.playerListName(null);
@@ -879,6 +905,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         if (session.sidebar != null){
             player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
             session.sidebar = null;
+            session.sidebarPrivilege = null;
+            session.sidebarPlatinum = null;
+            session.sidebarAdmin = false;
         }
         promptLogin(player, session);
     }
@@ -977,7 +1006,11 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Boolean lobbyPackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
+        private BukkitTask sidebarRefresh;
         private Scoreboard sidebar;
+        private String sidebarPrivilege;
+        private Long sidebarPlatinum;
+        private boolean sidebarAdmin;
         private Component listName;
         private String token;
         private String password;
@@ -985,6 +1018,13 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Boolean registered;
         private boolean busy;
         private Menu menu;
+
+        private void stopSidebarRefresh(){
+            if (sidebarRefresh != null){
+                sidebarRefresh.cancel();
+                sidebarRefresh = null;
+            }
+        }
     }
 
     private enum Input {
