@@ -14,7 +14,6 @@ import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -196,9 +195,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onChat(AsyncChatEvent event){
         event.setCancelled(true);
-        Player player = event.getPlayer();
-        String text = PlainTextComponentSerializer.plainText().serialize(event.originalMessage());
-        Bukkit.getScheduler().runTask(this, () -> handlePassword(player, text));
     }
 
     @EventHandler
@@ -326,7 +322,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (args.length != 0){
-            player.sendMessage("Используй команду без пароля. Пароль вводится следующим сообщением.");
+            player.sendMessage("Используй команду без аргументов.");
             return true;
         }
         if (session.token != null){
@@ -334,17 +330,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return true;
         }
 
-        if (session.registered == null || session.registered == command.getName().equals("register")){
-            session.password = null;
-            session.input = Input.NONE;
-            promptLogin(player, session);
-            return true;
-        }
-
-        session.password = null;
-        session.dialogRevision++;
-        session.input = command.getName().equals("register") ? Input.REGISTER : Input.LOGIN;
-        player.sendMessage("Введи пароль в чат. Сообщение увидит только плагин входа.");
+        promptLogin(player, session);
         return true;
     }
 
@@ -457,34 +443,12 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private void handlePassword(Player player, String text){
-        Session session = sessions.get(player.getUniqueId());
-        if (session == null || session.input == Input.NONE || session.busy || session.token != null){
-            return;
-        }
-
-        Input input = session.input;
-        session.input = Input.NONE;
-        if (input == Input.REGISTER){
-            session.password = text;
-            session.input = Input.REGISTER_CONFIRM;
-            player.sendMessage("Повтори пароль.");
-            return;
-        }
-
-        String password = session.password;
+    private void handlePassword(Player player, Session session, String text){
+        boolean change = session.password != null;
+        String currentPassword = change ? session.password : text;
         session.password = null;
-        if (input == Input.REGISTER_CONFIRM && !text.equals(password)){
-            player.sendMessage("Пароли не совпали. Используй /register ещё раз.");
-            return;
-        }
-        if (input == Input.LOGIN || input == Input.REGISTER_CONFIRM){
-            password = text;
-        }
-
-        String currentPassword = password;
-        CompletableFuture<LobbyApi.Response> request = api.password(player, input == Input.REGISTER_CONFIRM,
-                currentPassword, input == Input.CHANGE_PASSWORD ? text : null);
+        CompletableFuture<LobbyApi.Response> request = api.password(player, !session.registered,
+                currentPassword, change ? text : null);
         complete(player, session, request, response -> {
             if (response != null && response.session() != null){
                 openAuthenticated(player, session, response.session());
@@ -492,12 +456,12 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }
             if (response != null && "password_change_required".equals(response.error())){
                 session.password = currentPassword;
-                session.input = Input.CHANGE_PASSWORD;
-                player.sendMessage("Введи новый пароль от 6 до 64 символов.");
+                showPasswordDialog(player, session);
                 return;
             }
             if (response != null && "rate_limited".equals(response.error())){
-                player.sendMessage("Слишком много попыток. Попробуй снова через минуту.");
+                removePasswordPack(player, session);
+                player.sendMessage(Component.text("Слишком много попыток. Попробуй снова через минуту."));
                 return;
             }
             if (response != null && "account_exists".equals(response.error())){
@@ -505,7 +469,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 promptLogin(player, session);
                 return;
             }
-            player.sendMessage("Войти не удалось. Проверь пароль или попробуй позже.");
+            player.sendMessage(loginText("Войти не удалось. Проверь пароль или попробуй позже."));
             if (session.registered != null){
                 showPasswordDialog(player, session);
             }
@@ -627,6 +591,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void openAuthenticated(Player player, Session session, String token){
+        removePasswordPack(player, session);
         session.registered = true;
         session.token = token;
         refreshSidebar(player, session);
@@ -941,20 +906,63 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
         showPasswordDialog(player, session);
-        player.sendMessage(session.registered ? "Этот ник зарегистрирован. Для входа введи /login."
-                : "Добро пожаловать! Для регистрации введи /register.");
+    }
+
+    private Component loginText(String text){
+        return Component.text(text).font(net.kyori.adventure.key.Key.key("bb_login", "label"));
+    }
+
+    private void removePasswordPack(Player player, Session session){
+        if (session.passwordPack != null){
+            player.closeDialog();
+            player.removeResourcePacks(session.passwordPack);
+            session.passwordPack = null;
+            session.passwordPackLoaded = false;
+            session.dialogRevision++;
+        }
     }
 
     private void showPasswordDialog(Player player, Session session){
+        if (!session.passwordPackLoaded){
+            if (session.passwordPack != null){
+                return;
+            }
+
+            session.passwordPack = UUID.randomUUID();
+            ResourcePackInfo pack = ResourcePackInfo.resourcePackInfo().id(session.passwordPack)
+                    .uri(api.lobbyPack().resolve("lobby-mask-v1.zip"))
+                    .hash("5be5abce1088ce5b62bc3e395296cf85d7782ffd").build();
+            player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack)
+                    .replace(false).required(true)
+                    .callback((id, status, audience) -> {
+                        if (!status.intermediate()){
+                            onPlayer(player, session, () -> {
+                                if (!id.equals(session.passwordPack) || session.token != null){
+                                    return;
+                                }
+                                if (status != ResourcePackStatus.SUCCESSFULLY_LOADED){
+                                    player.kick(Component.text("Для входа разреши загрузку ресурспака и подключись снова."));
+                                    return;
+                                }
+
+                                session.passwordPackLoaded = true;
+                                showPasswordDialog(player, session);
+                            });
+                        }
+                    }).build());
+            return;
+        }
+
+        boolean change = session.password != null;
         boolean register = !session.registered;
         List<DialogInput> inputs = new ArrayList<>();
-        inputs.add(DialogInput.text("password", Component.text("Пароль")).maxLength(64).build());
+        inputs.add(DialogInput.text("password", loginText(change ? "Новый пароль (6–64 символа)" : "Пароль")).maxLength(64).build());
         if (register){
-            inputs.add(DialogInput.text("confirm", Component.text("Повтори пароль")).maxLength(64).build());
+            inputs.add(DialogInput.text("confirm", loginText("Повтори пароль")).maxLength(64).build());
         }
-        String title = register ? "Регистрация" : "Вход";
+        String title = change ? "Смена пароля" : register ? "Регистрация" : "Вход";
         int revision = ++session.dialogRevision;
-        ActionButton submit = ActionButton.builder(Component.text(register ? "Зарегистрироваться" : "Войти")).width(120)
+        ActionButton submit = ActionButton.builder(loginText(change ? "Сохранить" : register ? "Зарегистрироваться" : "Войти")).width(120)
                 .action(DialogAction.customClick((view, audience) -> {
                     if (audience != player){
                         return;
@@ -967,24 +975,33 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         }
                         if (password == null || password.isEmpty() || password.length() > 64
                                 || (register && !password.equals(confirm))){
-                            player.sendMessage(register ? "Введи одинаковый пароль в оба поля." : "Введи пароль.");
+                            player.sendMessage(loginText(register ? "Введи одинаковый пароль в оба поля." : "Введи пароль."));
                             showPasswordDialog(player, session);
                             return;
                         }
-                        session.password = register ? password : null;
-                        session.input = register ? Input.REGISTER_CONFIRM : Input.LOGIN;
-                        handlePassword(player, password);
+                        handlePassword(player, session, password);
                     });
                 }, ClickCallback.Options.builder().uses(1).build())).build();
-        ActionButton close = ActionButton.builder(Component.text("Закрыть")).width(72).build();
-        // The vanilla client lays out form controls from the top of the scrollable body.
-        // The registration form has an extra input, so it needs less space above it.
-        int scale = session.selectedScale == null ? 2 : session.selectedScale;
-        ActionButton resize = ActionButton.builder(Component.text("Настроить размер · " + scale)).width(140)
+        ActionButton close = ActionButton.builder(loginText("Закрыть")).width(72)
                 .action(DialogAction.customClick((view, audience) -> {
                     if (audience == player){
                         onPlayer(player, session, () -> {
                             if (session.dialogRevision == revision && !session.busy && session.token == null){
+                                session.password = null;
+                                removePasswordPack(player, session);
+                            }
+                        });
+                    }
+                }, ClickCallback.Options.builder().uses(1).build())).build();
+        // The vanilla client lays out form controls from the top of the scrollable body.
+        // The registration form has an extra input, so it needs less space above it.
+        int scale = session.selectedScale == null ? 2 : session.selectedScale;
+        ActionButton resize = ActionButton.builder(loginText("Настроить размер · " + scale)).width(140)
+                .action(DialogAction.customClick((view, audience) -> {
+                    if (audience == player){
+                        onPlayer(player, session, () -> {
+                            if (session.dialogRevision == revision && !session.busy && session.token == null){
+                                removePasswordPack(player, session);
                                 showScalePicker(player, session);
                             }
                         });
@@ -992,9 +1009,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 }, ClickCallback.Options.builder().uses(1).build())).build();
         int spacerLines = scale >= 3 ? 0 : (register ? 7 : 8);
         List<DialogBody> spacing = spacerLines == 0 ? List.of() : List.of(
-                DialogBody.plainMessage(Component.text(" \n".repeat(spacerLines - 1) + " ")));
+                DialogBody.plainMessage(loginText(" \n".repeat(spacerLines - 1) + " ")));
         player.showDialog(Dialog.create(builder -> builder.empty()
-                .base(DialogBase.builder(Component.text(title)).body(spacing).inputs(inputs).build())
+                .base(DialogBase.builder(loginText(title)).body(spacing).inputs(inputs).build())
                 .type(DialogType.multiAction(List.of(submit, resize), close, 2))));
     }
 
@@ -1002,6 +1019,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Integer selectedScale;
         private int dialogRevision;
         private int pendingScaleRevision = -1;
+        private UUID passwordPack;
+        private boolean passwordPackLoaded;
         private boolean lobbyPackRequested;
         private Boolean lobbyPackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
@@ -1014,7 +1033,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Component listName;
         private String token;
         private String password;
-        private Input input = Input.NONE;
         private Boolean registered;
         private boolean busy;
         private Menu menu;
@@ -1025,10 +1043,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 sidebarRefresh = null;
             }
         }
-    }
-
-    private enum Input {
-        NONE, LOGIN, REGISTER, REGISTER_CONFIRM, CHANGE_PASSWORD
     }
 
     private record Menu(Inventory inventory, List<LobbyApi.Mode> modes, int page) {
