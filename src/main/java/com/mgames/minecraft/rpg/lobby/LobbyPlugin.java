@@ -930,8 +930,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
             session.passwordPack = UUID.randomUUID();
             ResourcePackInfo pack = ResourcePackInfo.resourcePackInfo().id(session.passwordPack)
-                    .uri(api.lobbyPack().resolve("lobby-mask-v1.zip"))
-                    .hash("5be5abce1088ce5b62bc3e395296cf85d7782ffd").build();
+                    .uri(api.lobbyPack().resolve("lobby-mask-v2.zip"))
+                    .hash("26bad1ab2df70be67dc84fae44ca6a3d2110f6db").build();
             player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(pack)
                     .replace(false).required(true)
                     .callback((id, status, audience) -> {
