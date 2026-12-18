@@ -1,5 +1,6 @@
 package com.mgames.minecraft.rpg.lobby;
 
+import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
@@ -155,7 +156,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent event){
         Player player = event.getPlayer();
-        Session session = new Session();
+        Session session = new Session(player.getConnection());
         session.selectedScale = player.getPersistentDataContainer().get(GUI_SCALE, PersistentDataType.INTEGER);
         sessions.put(player.getUniqueId(), session);
         player.setGameMode(GameMode.ADVENTURE);
@@ -174,7 +175,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                     }
 
                     String token = new String(cookie, StandardCharsets.US_ASCII);
-                    complete(player, session, api.session(player, token), response -> {
+                    complete(player, session, api.session(player, token, session.adEntry), response -> {
                         if (response != null && response.authenticated()){
                             openAuthenticated(player, session, token);
                         }else{
@@ -448,7 +449,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         String currentPassword = change ? session.password : text;
         session.password = null;
         CompletableFuture<LobbyApi.Response> request = api.password(player, !session.registered,
-                currentPassword, change ? text : null);
+                currentPassword, change ? text : null, session.adEntry);
         complete(player, session, request, response -> {
             if (response != null && response.session() != null){
                 openAuthenticated(player, session, response.session());
@@ -1025,6 +1026,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Boolean lobbyPackLoaded;
         private final String analyticsId = UUID.randomUUID().toString();
         private final long joinedAt = System.currentTimeMillis();
+        private final LobbyApi.AdEntry adEntry;
         private BukkitTask sidebarRefresh;
         private Scoreboard sidebar;
         private String sidebarPrivilege;
@@ -1036,6 +1038,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Boolean registered;
         private boolean busy;
         private Menu menu;
+
+        private Session(PlayerConnection connection){
+            adEntry = LobbyApi.AdEntry.from(analyticsId, joinedAt, connection.getVirtualHost(), connection.isTransferred());
+        }
 
         private void stopSidebarRefresh(){
             if (sidebarRefresh != null){

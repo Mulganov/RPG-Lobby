@@ -3,6 +3,7 @@ package com.mgames.minecraft.rpg.lobby;
 import com.google.gson.Gson;
 import org.bukkit.entity.Player;
 
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -10,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
@@ -45,8 +47,10 @@ final class LobbyApi {
         return post("account", playerInput(player));
     }
 
-    CompletableFuture<Response> password(Player player, boolean register, String password, String newPassword){
-        Map<String, String> body = playerInput(player);
+    CompletableFuture<Response> password(Player player, boolean register, String password, String newPassword,
+                                         AdEntry adEntry){
+        Map<String, Object> body = playerInput(player);
+        body.put("adEntry", adEntry);
         body.put("password", password);
         if (newPassword != null){
             body.put("new_password", newPassword);
@@ -54,27 +58,28 @@ final class LobbyApi {
         return post(register ? "register" : "login", body);
     }
 
-    CompletableFuture<Response> session(Player player, String token){
-        Map<String, String> body = playerInput(player);
+    CompletableFuture<Response> session(Player player, String token, AdEntry adEntry){
+        Map<String, Object> body = playerInput(player);
+        body.put("adEntry", adEntry);
         body.put("session", token);
         return post("session", body);
     }
 
     CompletableFuture<Response> modes(Player player, String session){
-        Map<String, String> body = playerInput(player);
+        Map<String, Object> body = playerInput(player);
         body.put("session", session);
         return post("modes", body);
     }
 
     CompletableFuture<Response> ticket(Player player, String session, String destination){
-        Map<String, String> body = playerInput(player);
+        Map<String, Object> body = playerInput(player);
         body.put("session", session);
         body.put("destination", destination);
         return post("tickets", body);
     }
 
     CompletableFuture<Response> changeRole(Player player, String session, String action, String role, String target){
-        Map<String, String> body = playerInput(player);
+        Map<String, Object> body = playerInput(player);
         body.put("session", session);
         body.put("action", action);
         body.put("role", role);
@@ -83,13 +88,13 @@ final class LobbyApi {
     }
 
     CompletableFuture<Response> sidebar(Player player, String session){
-        Map<String, String> body = playerInput(player);
+        Map<String, Object> body = playerInput(player);
         body.put("session", session);
         return post("sidebar", body);
     }
 
-    private Map<String, String> playerInput(Player player){
-        Map<String, String> body = new HashMap<>();
+    private Map<String, Object> playerInput(Player player){
+        Map<String, Object> body = new HashMap<>();
         body.put("name", player.getName());
         body.put("uuid", player.getUniqueId().toString());
         return body;
@@ -104,7 +109,7 @@ final class LobbyApi {
         });
     }
 
-    private CompletableFuture<Response> post(String endpoint, Map<String, String> body){
+    private CompletableFuture<Response> post(String endpoint, Map<String, Object> body){
         return send(endpoint, body).thenApply(http -> GSON.fromJson(http.body(), Response.class));
     }
 
@@ -119,6 +124,25 @@ final class LobbyApi {
                 .build();
 
         return client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    record AdEntry(String id, String host, int port, boolean transferred, long joinedAt) {
+
+        static AdEntry from(String analyticsId, long joinedAt, InetSocketAddress address, boolean transferred){
+            if (address == null){
+                return new AdEntry(analyticsId, "", 0, transferred, joinedAt);
+            }
+
+            String host = address.getHostString();
+            if (host.endsWith(".")){
+                host = host.substring(0, host.length() - 1);
+            }
+            if (host.length() > 253 || host.endsWith(".") || !host.matches("[a-zA-Z0-9.-]+")){
+                host = "";
+            }
+
+            return new AdEntry(analyticsId, host.toLowerCase(Locale.ROOT), address.getPort(), transferred, joinedAt);
+        }
     }
 
     record Response(String session, String ticket, String error, boolean authenticated, Boolean registered, List<Mode> modes,
