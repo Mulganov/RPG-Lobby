@@ -773,7 +773,16 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private void openModes(Player player, Session session){
         complete(player, session, api.modes(player, session.token), response -> {
             if (response != null && response.modes() != null){
-                showModes(player, session, response.modes(), 0);
+                List<LobbyApi.Mode> modes = new ArrayList<>(response.modes());
+                modes.removeIf(LobbyApi.Mode::permissionDenied);
+
+                if (modes.isEmpty()){
+                    closeModes(player, session);
+                    player.sendMessage("Сейчас нет доступных режимов. Попробуй /modes чуть позже.");
+                    return;
+                }
+
+                showModes(player, session, modes, 0);
             }else if (response != null && "invalid_session".equals(response.error())){
                 endSession(player, session);
             }else{
@@ -840,12 +849,11 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             lore.add(Component.text("Онлайн", NamedTextColor.GREEN));
         }
 
-        if (mode.permissionDenied() || (mode.online() && !mode.canJoin())){
+        if (mode.online() && !mode.canJoin()){
             lore.add(Component.text(unavailableReason(mode), NamedTextColor.RED));
         }
 
-        ItemStack icon = new ItemStack(mode.permissionDenied() ? Material.BARRIER
-                : mode.canJoin() ? Material.COMPASS : Material.GRAY_DYE);
+        ItemStack icon = new ItemStack(mode.canJoin() ? Material.COMPASS : Material.GRAY_DYE);
         icon.editMeta(meta -> {
             meta.displayName(Component.text(mode.name()));
             meta.lore(lore);
@@ -854,9 +862,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private String unavailableReason(LobbyApi.Mode mode){
-        if (mode.permissionDenied()){
-            return "Нет прав для входа на этот сервер.";
-        }
         return mode.online() ? "Вход временно недоступен." : "Сервер офлайн.";
     }
 
