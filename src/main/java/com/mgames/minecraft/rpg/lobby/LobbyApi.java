@@ -100,13 +100,16 @@ final class LobbyApi {
         return body;
     }
 
-    CompletableFuture<Void> snapshot(Map<String, Object> snapshot){
+    CompletableFuture<Integer> snapshot(Map<String, Object> snapshot){
         return send("analytics", snapshot).thenApply(response -> {
             if (response.statusCode() != 200){
                 throw new IllegalStateException("HTTP " + response.statusCode());
             }
-            return null;
+            return GSON.fromJson(response.body(), SnapshotResponse.class).productionPlayers();
         });
+    }
+
+    private record SnapshotResponse(int productionPlayers) {
     }
 
     private CompletableFuture<Response> post(String endpoint, Map<String, Object> body){

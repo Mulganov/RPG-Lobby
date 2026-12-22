@@ -1,5 +1,6 @@
 package com.mgames.minecraft.rpg.lobby;
 
+import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.data.dialog.ActionButton;
@@ -84,6 +85,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final long startedAt = System.currentTimeMillis();
     private LobbyApi api;
+    private volatile int productionPlayers;
 
     @Override
     public void onEnable(){
@@ -96,6 +98,11 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getScheduler().runTaskTimer(this, this::reportAnalytics, 1L, 20L * 15);
+    }
+
+    @EventHandler
+    public void onPing(PaperServerListPingEvent event){
+        event.setNumPlayers(event.getNumPlayers() + productionPlayers);
     }
 
     private void reportAnalytics(){
@@ -111,7 +118,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         api.snapshot(Map.of("mode", "lobby", "serverName", "Лобби", "startedAt", startedAt,
                 "capturedAt", System.currentTimeMillis(), "maxPlayers", Bukkit.getMaxPlayers(),
                 "minecraftVersion", Bukkit.getMinecraftVersion(), "pluginVersion", getPluginMeta().getVersion(),
-                "players", players)).exceptionally(failure -> {
+                "players", players)).thenAccept(count -> productionPlayers = Math.max(0, count)).exceptionally(failure -> {
+            productionPlayers = 0;
             getLogger().warning("Не удалось отправить аналитику лобби: " + failure.getMessage());
             return null;
         });
