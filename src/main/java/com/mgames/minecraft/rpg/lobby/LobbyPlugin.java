@@ -451,7 +451,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             }else if (response != null && "invalid_session".equals(response.error())){
                 endSession(player, session);
             }else{
-                if (response != null && "forbidden".equals(response.error())){
+                if (response != null && "maintenance".equals(response.error())){
+                    player.sendMessage(Component.text("Сервер закрыт на техработы.", NamedTextColor.RED));
+                }else if (response != null && "forbidden".equals(response.error())){
                     player.sendMessage(Component.text("Нет прав для входа на этот сервер.", NamedTextColor.RED));
                 }else{
                     player.sendMessage("Сейчас не удалось войти в " + mode.name() + ".");
@@ -886,7 +888,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         Component environment = switch (mode.environment()){
             case "dev" -> Component.text("В разработке", NamedTextColor.YELLOW);
             case "test" -> Component.text("Сервер тестируется", NamedTextColor.AQUA);
-            case "prod" -> Component.text("Активный режим", NamedTextColor.GREEN);
+            case "prod" -> Component.text(mode.maintenance() ? "Основной сервер" : "Активный режим", NamedTextColor.GREEN);
             case null, default -> Component.text("Статус неизвестен", NamedTextColor.GRAY);
         };
         List<Component> lore = new ArrayList<>();
@@ -894,13 +896,23 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             lore.add(Component.text(mode.serverName(), NamedTextColor.GRAY));
         }
         lore.add(environment);
+        if (mode.maintenance()){
+            lore.add(Component.text("Закрыт на техработы", NamedTextColor.RED));
+            if (mode.canJoin() || mode.canWake()){
+                lore.add(Component.text("Тебе разрешён вход", NamedTextColor.GREEN));
+            }
+        }else if (mode.maintenanceSeconds() != null){
+            lore.add(Component.text("Запланированы техработы", NamedTextColor.GOLD));
+        }
 
         if (mode.canWake()){
             String hint = "sleeping".equals(mode.wakeState())
                     ? "Спит · нажми, чтобы запустить" : "Запускается · нажми, чтобы дождаться входа";
             lore.add(Component.text(hint, NamedTextColor.GOLD));
         }else if (!mode.online()){
-            lore.add(Component.text("Офлайн", NamedTextColor.RED));
+            if (!mode.maintenance()){
+                lore.add(Component.text("Офлайн", NamedTextColor.RED));
+            }
         }else if (mode.onlinePlayersKnown()){
             String count = Integer.toString(mode.onlinePlayers());
             if (mode.maxPlayers() > 0){
@@ -911,7 +923,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             lore.add(Component.text("Онлайн", NamedTextColor.GREEN));
         }
 
-        if (mode.online() && !mode.canJoin() && !mode.canWake()){
+        if (!mode.maintenance() && mode.online() && !mode.canJoin() && !mode.canWake()){
             lore.add(Component.text(unavailableReason(mode), NamedTextColor.RED));
         }
 
@@ -924,6 +936,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private String unavailableReason(LobbyApi.Mode mode){
+        if (mode.maintenance()){
+            return "Сервер закрыт на техработы.";
+        }
         return mode.online() ? "Вход временно недоступен." : "Сервер офлайн.";
     }
 

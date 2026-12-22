@@ -153,7 +153,12 @@ final class LobbyApi {
     }
 
     record Mode(String serverId, String name, String serverName, String environment, boolean online, int onlinePlayers,
-                int maxPlayers, boolean onlinePlayersKnown, boolean permissionDenied, boolean canJoin, String wakeState) {
+                int maxPlayers, boolean onlinePlayersKnown, boolean permissionDenied, boolean canJoin, String wakeState,
+                Integer maintenanceSeconds) {
+
+        boolean maintenance(){
+            return Integer.valueOf(0).equals(maintenanceSeconds);
+        }
 
         boolean canWake(){
             return !permissionDenied && ("dev".equals(environment) || "test".equals(environment))
