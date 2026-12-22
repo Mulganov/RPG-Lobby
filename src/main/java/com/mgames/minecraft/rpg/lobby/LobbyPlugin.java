@@ -80,7 +80,8 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static final int SPAWN_Y = 65;
     private static final int MAX_MENU_SIZE = 54;
     private static final int PAGE_SIZE = 45;
-    private static final int START_TIMEOUT_SECONDS = 150;
+    // Маяк ждёт до 60 с остановку и до 300 с готовность. Ещё 30 с на опросы.
+    private static final int START_TIMEOUT_SECONDS = 390;
     private static final NamespacedKey GUI_SCALE = new NamespacedKey("rpg_lobby", "gui_scale");
 
     private final Map<UUID, Session> sessions = new HashMap<>();
