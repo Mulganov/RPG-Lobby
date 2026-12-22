@@ -20,7 +20,21 @@ class ModeWakeTest {
         assertFalse(mode("test", false, "offline").canWake());
     }
 
+    @Test
+    void onlyZeroMeansClosedAndTheServerDecidesWhoCanWake(){
+        assertFalse(mode("prod", false, null).maintenance());
+        assertFalse(mode("prod", false, null, 30).maintenance());
+        assertTrue(mode("prod", false, null, 0).maintenance());
+        assertFalse(mode("test", false, null, 0).canWake());
+        assertTrue(mode("test", false, "sleeping", 0).canWake());
+    }
+
     private LobbyApi.Mode mode(String environment, boolean denied, String state){
-        return new LobbyApi.Mode("server", "BuildBorn", null, environment, false, 0, 0, false, denied, false, state);
+        return mode(environment, denied, state, null);
+    }
+
+    private LobbyApi.Mode mode(String environment, boolean denied, String state, Integer seconds){
+        return new LobbyApi.Mode("server", "BuildBorn", null, environment, false, 0, 0, false, denied, false,
+                state, seconds);
     }
 }
