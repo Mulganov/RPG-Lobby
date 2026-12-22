@@ -149,10 +149,15 @@ final class LobbyApi {
     }
 
     record Response(String session, String ticket, String error, boolean authenticated, Boolean registered, List<Mode> modes,
-                    String host, int port, boolean ok, String privilege, Long platinum, boolean admin) {
+                    String host, int port, boolean ok, String privilege, Long platinum, boolean admin, boolean starting) {
     }
 
     record Mode(String serverId, String name, String serverName, String environment, boolean online, int onlinePlayers,
-                int maxPlayers, boolean onlinePlayersKnown, boolean permissionDenied, boolean canJoin) {
+                int maxPlayers, boolean onlinePlayersKnown, boolean permissionDenied, boolean canJoin, String wakeState) {
+
+        boolean canWake(){
+            return !permissionDenied && ("dev".equals(environment) || "test".equals(environment))
+                    && ("sleeping".equals(wakeState) || "starting".equals(wakeState));
+        }
     }
 }

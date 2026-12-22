@@ -80,6 +80,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private static final int SPAWN_Y = 65;
     private static final int MAX_MENU_SIZE = 54;
     private static final int PAGE_SIZE = 45;
+    private static final int START_TIMEOUT_SECONDS = 150;
     private static final NamespacedKey GUI_SCALE = new NamespacedKey("rpg_lobby", "gui_scale");
 
     private final Map<UUID, Session> sessions = new HashMap<>();
@@ -294,6 +295,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         Session session = sessions.get(event.getPlayer().getUniqueId());
         if (session != null && session.menu != null && session.menu.inventory() == event.getInventory()){
             session.menu = null;
+            session.waiting = null;
             if (event.getReason() == InventoryCloseEvent.Reason.PLAYER){
                 event.getPlayer().sendMessage("Выбор режима: нажми ПКМ компасом или по табличке. Команда: /modes.");
             }
@@ -398,7 +400,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         event.setCancelled(true);
         Menu menu = session.menu;
         int slot = event.getRawSlot();
-        if (session.busy || session.token == null || slot < 0 || slot >= menu.inventory().getSize()){
+        if (session.busy || session.waiting == menu || session.token == null || slot < 0 || slot >= menu.inventory().getSize()){
             return;
         }
 
@@ -418,12 +420,28 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
 
         LobbyApi.Mode mode = menu.modes().get(index);
-        if (!mode.canJoin()){
+        if (!mode.canJoin() && !mode.canWake()){
             player.sendMessage(Component.text(unavailableReason(mode), NamedTextColor.RED));
             return;
         }
 
+        requestEntry(player, session, menu, mode, slot, System.nanoTime());
+    }
+
+    private void requestEntry(Player player, Session session, Menu menu, LobbyApi.Mode mode, int slot, long started){
         complete(player, session, api.ticket(player, session.token, mode.serverId()), response -> {
+            if (session.menu != menu || session.token == null){
+                return;
+            }
+
+            if ((response != null && response.starting())
+                    || (response == null && (mode.canWake() || session.waiting == menu))){
+                session.waiting = menu;
+                waitForServer(player, session, menu, mode, slot, started);
+                return;
+            }
+
+            session.waiting = null;
             if (response != null && response.ticket() != null && response.host() != null
                     && !response.host().isBlank() && response.port() > 0 && response.port() <= 65535){
                 player.storeCookie(GUI_SCALE, new byte[]{(byte) guiScale(player)});
@@ -442,6 +460,37 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                 }
             }
         });
+    }
+
+    private void waitForServer(Player player, Session session, Menu menu, LobbyApi.Mode mode, int slot, long started){
+        long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - started);
+        if (seconds >= START_TIMEOUT_SECONDS){
+            session.waiting = null;
+            player.sendMessage(Component.text("Сервер ещё не готов. Попробуй зайти позже.", NamedTextColor.RED));
+            openModes(player, session);
+            return;
+        }
+
+        Component progress = Component.text("Запуск " + mode.environment().toUpperCase(Locale.ROOT)
+                + " · " + seconds + " с", NamedTextColor.GOLD);
+        ItemStack clock = new ItemStack(Material.CLOCK);
+        clock.editMeta(meta -> {
+            meta.displayName(progress);
+            meta.lore(List.of(Component.text("Подключим автоматически. Esc отменит ожидание.", NamedTextColor.GRAY)));
+        });
+        menu.inventory().setItem(slot, clock);
+        player.sendActionBar(progress);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (sessions.get(player.getUniqueId()) != session || !player.isOnline() || session.token == null
+                    || session.menu != menu || session.waiting != menu){
+                return;
+            }
+            if (session.busy || System.nanoTime() - started >= TimeUnit.SECONDS.toNanos(START_TIMEOUT_SECONDS)){
+                waitForServer(player, session, menu, mode, slot, started);
+            }else{
+                requestEntry(player, session, menu, mode, slot, started);
+            }
+        }, 40L);
     }
 
     @EventHandler
@@ -845,7 +894,11 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
         lore.add(environment);
 
-        if (!mode.online()){
+        if (mode.canWake()){
+            String hint = "sleeping".equals(mode.wakeState())
+                    ? "Спит · нажми, чтобы запустить" : "Запускается · нажми, чтобы дождаться входа";
+            lore.add(Component.text(hint, NamedTextColor.GOLD));
+        }else if (!mode.online()){
             lore.add(Component.text("Офлайн", NamedTextColor.RED));
         }else if (mode.onlinePlayersKnown()){
             String count = Integer.toString(mode.onlinePlayers());
@@ -857,11 +910,11 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             lore.add(Component.text("Онлайн", NamedTextColor.GREEN));
         }
 
-        if (mode.online() && !mode.canJoin()){
+        if (mode.online() && !mode.canJoin() && !mode.canWake()){
             lore.add(Component.text(unavailableReason(mode), NamedTextColor.RED));
         }
 
-        ItemStack icon = new ItemStack(mode.canJoin() ? Material.COMPASS : Material.GRAY_DYE);
+        ItemStack icon = new ItemStack(mode.canJoin() || mode.canWake() ? Material.COMPASS : Material.GRAY_DYE);
         icon.editMeta(meta -> {
             meta.displayName(Component.text(mode.name()));
             meta.lore(lore);
@@ -1051,6 +1104,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         private Boolean registered;
         private boolean busy;
         private Menu menu;
+        private Menu waiting;
 
         private Session(PlayerConnection connection){
             adEntry = LobbyApi.AdEntry.from(analyticsId, joinedAt, connection.getVirtualHost(), connection.isTransferred());
