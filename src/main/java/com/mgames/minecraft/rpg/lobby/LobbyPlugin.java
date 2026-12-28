@@ -34,6 +34,7 @@ import org.bukkit.block.data.Rotatable;
 import org.bukkit.block.sign.Side;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -59,8 +60,13 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -88,6 +94,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private final long startedAt = System.currentTimeMillis();
     private LobbyApi api;
     private volatile int productionPlayers;
+    private volatile String lobbyMotd;
 
     @Override
     public void onEnable(){
@@ -98,12 +105,25 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             Bukkit.shutdown();
             return;
         }
+        try{
+            Path file = getDataFolder().toPath().resolve("motd.txt");
+            if (Files.exists(file)){
+                lobbyMotd = Files.readString(file);
+            }
+        }catch (IOException exception){
+            getLogger().warning("Не удалось прочитать имя лобби: " + exception.getMessage());
+        }
+
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getScheduler().runTaskTimer(this, this::reportAnalytics, 1L, 20L * 15);
     }
 
     @EventHandler
     public void onPing(PaperServerListPingEvent event){
+        String motd = lobbyMotd;
+        if (motd != null){
+            event.motd(Component.text(motd));
+        }
         event.setNumPlayers(event.getNumPlayers() + productionPlayers);
     }
 
@@ -316,6 +336,13 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args){
+        if (command.getName().equals("lobbymotd")){
+            if (sender instanceof RemoteConsoleCommandSender){
+                manageMotd(sender, args);
+            }
+            return true;
+        }
+
         if (!(sender instanceof Player player)){
             return true;
         }
@@ -344,6 +371,35 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
         promptLogin(player, session);
         return true;
+    }
+
+    private void manageMotd(CommandSender sender, String[] args){
+        if (args.length == 0){
+            String current = lobbyMotd == null ? getServer().getMotd() : lobbyMotd;
+            sender.sendMessage("LOBBY_MOTD " + Base64.getEncoder().encodeToString(current.getBytes(StandardCharsets.UTF_8)));
+            return;
+        }
+        if (args.length != 1 || args[0].length() > 480){
+            return;
+        }
+
+        try{
+            String value = new String(Base64.getDecoder().decode(args[0]), StandardCharsets.UTF_8).strip();
+            if (value.isBlank() || value.lines().count() > 2){
+                return;
+            }
+
+            Path directory = getDataFolder().toPath();
+            Files.createDirectories(directory);
+            Path temp = directory.resolve("motd.txt.tmp");
+            Files.writeString(temp, value);
+            Files.move(temp, directory.resolve("motd.txt"), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            lobbyMotd = value;
+            sender.sendMessage("LOBBY_MOTD_SAVED");
+        }catch (IllegalArgumentException | IOException exception){
+            getLogger().warning("Не удалось сохранить имя лобби: " + exception.getMessage());
+        }
     }
 
     private void changeRole(Player player, Session session, String[] args){
