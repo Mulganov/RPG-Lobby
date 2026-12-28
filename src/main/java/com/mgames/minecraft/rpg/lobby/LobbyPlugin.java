@@ -17,6 +17,7 @@ import net.kyori.adventure.resource.ResourcePackStatus;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
+import org.bukkit.util.CachedServerIcon;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -95,6 +96,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private LobbyApi api;
     private volatile int productionPlayers;
     private volatile String lobbyMotd;
+    private LobbyIcon lobbyIcon;
 
     @Override
     public void onEnable(){
@@ -114,12 +116,18 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             getLogger().warning("Не удалось прочитать имя лобби: " + exception.getMessage());
         }
 
+        lobbyIcon = new LobbyIcon(this);
+        lobbyIcon.load();
         Bukkit.getPluginManager().registerEvents(this, this);
         Bukkit.getScheduler().runTaskTimer(this, this::reportAnalytics, 1L, 20L * 15);
     }
 
     @EventHandler
     public void onPing(PaperServerListPingEvent event){
+        CachedServerIcon icon = lobbyIcon.current();
+        if (icon != null){
+            event.setServerIcon(icon);
+        }
         String motd = lobbyMotd;
         if (motd != null){
             event.motd(Component.text(motd));
@@ -336,6 +344,12 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args){
+        if (command.getName().equals("lobbyicon")){
+            if (sender instanceof RemoteConsoleCommandSender){
+                sender.sendMessage(lobbyIcon.command(args));
+            }
+            return true;
+        }
         if (command.getName().equals("lobbymotd")){
             if (sender instanceof RemoteConsoleCommandSender){
                 manageMotd(sender, args);
