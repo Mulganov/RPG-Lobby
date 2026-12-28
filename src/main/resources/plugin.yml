@@ -13,3 +13,9 @@ commands:
   player:
     description: Управлять ролями тестеров
     usage: /player role <add|remove> <роль> <ник>
+  lobbymotd:
+    description: Имя лобби для мониторингов
+    permission: rpg.lobby.motd
+permissions:
+  rpg.lobby.motd:
+    default: op
