@@ -16,6 +16,11 @@ commands:
   lobbymotd:
     description: Имя лобби для мониторингов
     permission: rpg.lobby.motd
+  lobbyicon:
+    description: Иконка лобби для списка серверов
+    permission: rpg.lobby.icon
 permissions:
+  rpg.lobby.icon:
+    default: op
   rpg.lobby.motd:
     default: op
