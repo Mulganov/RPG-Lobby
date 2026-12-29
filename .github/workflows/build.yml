@@ -2,7 +2,7 @@ name: Build Lobby
 
 on:
   push:
-    branches: [main]
+    branches: [checks/lobby-source-1229]
   workflow_dispatch:
 
 permissions:
