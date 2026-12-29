@@ -3,6 +3,7 @@ package com.mgames.minecraft.rpg.lobby;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -17,6 +18,22 @@ class AdEntryTest {
         LobbyApi.AdEntry entry = LobbyApi.AdEntry.from(ID, JOINED_AT, address, false);
 
         assertEquals(new LobbyApi.AdEntry(ID, "video-02.play.mulganovcraft.com", 25565, false, JOINED_AT), entry);
+    }
+
+    @Test
+    void joinAndQuitShareTheAuthorizationIdAndNeedNoCredentials(){
+        InetSocketAddress address = InetSocketAddress.createUnresolved("Site.play.mulganovcraft.com.", 25565);
+        LobbyApi.AdEntry entry = LobbyApi.AdEntry.from(ID, JOINED_AT, address, false);
+        String uuid = "177abc15-6f48-4e70-84b3-6149c67afd01";
+        Map<String, Object> joined = entry.visit("Visitor", uuid, 0);
+        assertEquals(Map.of("sessionId", ID, "name", "Visitor", "uuid", uuid, "joinedAt", JOINED_AT,
+                "host", "site.play.mulganovcraft.com", "transferred", false), joined);
+
+        Map<String, Object> quit = entry.visit("Visitor", uuid, JOINED_AT + 2500);
+        assertEquals(JOINED_AT + 2500, quit.get("leftAt"));
+        assertEquals(joined.size() + 1, quit.size());
+        assertEquals(entry.id(), quit.get("sessionId"));
+        assertEquals(joined.get("host"), quit.get("host"));
     }
 
     @Test

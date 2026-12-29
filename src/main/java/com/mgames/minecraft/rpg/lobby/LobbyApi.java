@@ -100,6 +100,14 @@ final class LobbyApi {
         return body;
     }
 
+    CompletableFuture<Void> visit(Map<String, Object> body){
+        return send("visit", body).thenAccept(response -> {
+            if (response.statusCode() != 200){
+                throw new IllegalStateException("HTTP " + response.statusCode());
+            }
+        });
+    }
+
     CompletableFuture<Integer> snapshot(Map<String, Object> snapshot){
         return send("analytics", snapshot).thenApply(response -> {
             if (response.statusCode() != 200){
@@ -130,6 +138,20 @@ final class LobbyApi {
     }
 
     record AdEntry(String id, String host, int port, boolean transferred, long joinedAt) {
+
+        Map<String, Object> visit(String name, String uuid, long leftAt){
+            Map<String, Object> body = new HashMap<>();
+            body.put("sessionId", id);
+            body.put("name", name);
+            body.put("uuid", uuid);
+            body.put("joinedAt", joinedAt);
+            body.put("host", host);
+            body.put("transferred", transferred);
+            if (leftAt > 0){
+                body.put("leftAt", Math.max(joinedAt, leftAt));
+            }
+            return body;
+        }
 
         static AdEntry from(String analyticsId, long joinedAt, InetSocketAddress address, boolean transferred){
             if (address == null){

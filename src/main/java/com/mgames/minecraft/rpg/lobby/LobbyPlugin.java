@@ -197,6 +197,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         Session session = new Session(player.getConnection());
         session.selectedScale = player.getPersistentDataContainer().get(GUI_SCALE, PersistentDataType.INTEGER);
         sessions.put(player.getUniqueId(), session);
+        reportVisit(player, session, 0);
         player.setGameMode(GameMode.ADVENTURE);
         player.setFoodLevel(20);
         player.getPersistentDataContainer().remove(LEGACY_TRUSTED_LOGIN);
@@ -228,7 +229,21 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         Session session = sessions.remove(event.getPlayer().getUniqueId());
         if (session != null){
             session.stopSidebarRefresh();
+            reportVisit(event.getPlayer(), session, System.currentTimeMillis());
         }
+    }
+
+    private void reportVisit(Player player, Session session, long leftAt){
+        if (session.adEntry.transferred()){
+            return;
+        }
+
+        // При выходе отправляем те же данные, даже если игрок не попал ни в один снимок онлайна.
+        Map<String, Object> body = session.adEntry.visit(player.getName(), player.getUniqueId().toString(), leftAt);
+        api.visit(body).exceptionally(failure -> {
+            getLogger().warning("Не удалось отправить подключение к лобби: " + failure.getMessage());
+            return null;
+        });
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
