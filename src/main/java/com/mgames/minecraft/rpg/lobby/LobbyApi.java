@@ -176,7 +176,11 @@ final class LobbyApi {
 
     record Mode(String serverId, String name, String serverName, String environment, boolean online, int onlinePlayers,
                 int maxPlayers, boolean onlinePlayersKnown, boolean permissionDenied, boolean canJoin, String wakeState,
-                Integer maintenanceSeconds) {
+                Integer maintenanceSeconds, List<Mode> servers, Double tps, Long windowMs, String health) {
+
+        boolean hasServers(){
+            return "mode:buildborn:prod".equals(serverId) && servers != null && !servers.isEmpty();
+        }
 
         boolean maintenance(){
             return Integer.valueOf(0).equals(maintenanceSeconds);

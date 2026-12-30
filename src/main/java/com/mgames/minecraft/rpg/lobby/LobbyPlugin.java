@@ -490,6 +490,22 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             return;
         }
 
+        if (menu.pool() != null && slot >= menu.inventory().getSize() - 9){
+            int button = slot - (menu.inventory().getSize() - 9);
+            if (button == 2){
+                openModes(player, session);
+            }else if (button == 4 && menu.pool().canJoin()){
+                requestEntry(player, session, menu, menu.pool(), slot, System.nanoTime());
+            }else if (button == 6){
+                openServers(player, session, menu, menu.pool());
+            }else if (button == 0 && menu.page() > 0){
+                changePage(player, session, menu, menu.page() - 1);
+            }else if (button == 8 && (menu.page() + 1) * PAGE_SIZE < menu.modes().size()){
+                changePage(player, session, menu, menu.page() + 1);
+            }
+            return;
+        }
+
         if (menu.modes().size() > MAX_MENU_SIZE && slot >= PAGE_SIZE){
             int page = menu.page();
             if (slot == PAGE_SIZE && page > 0){
@@ -506,6 +522,10 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
 
         LobbyApi.Mode mode = menu.modes().get(index);
+        if (mode.hasServers()){
+            openServers(player, session, menu, mode);
+            return;
+        }
         if (!mode.canJoin() && !mode.canWake()){
             player.sendMessage(Component.text(unavailableReason(mode), NamedTextColor.RED));
             return;
@@ -937,13 +957,49 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private void showModes(Player player, Session session, List<LobbyApi.Mode> modes, int page){
-        boolean paged = modes.size() > MAX_MENU_SIZE;
+        showModes(player, session, modes, page, null);
+    }
+
+    private void openServers(Player player, Session session, Menu menu, LobbyApi.Mode pool){
+        complete(player, session, api.modes(player, session.token), response -> {
+            if (session.menu != menu || session.token == null){
+                return;
+            }
+            if (response != null && "invalid_session".equals(response.error())){
+                endSession(player, session);
+                return;
+            }
+            if (response != null && response.modes() != null){
+                for (LobbyApi.Mode mode: response.modes()){
+                    if (pool.serverId().equals(mode.serverId()) && mode.hasServers() && !mode.permissionDenied()){
+                        showModes(player, session, mode.servers(), 0, mode);
+                        return;
+                    }
+                }
+            }
+            player.sendMessage(Component.text("Список серверов недоступен. Попробуй ещё раз.", NamedTextColor.RED));
+        });
+    }
+
+    private void showModes(Player player, Session session, List<LobbyApi.Mode> modes, int page, LobbyApi.Mode pool){
+        boolean paged = modes.size() > (pool == null ? MAX_MENU_SIZE : PAGE_SIZE);
         int size = paged ? MAX_MENU_SIZE : Math.max(9, ((modes.size() + 8) / 9) * 9);
+        if (pool != null && !paged){
+            size += 9;
+        }
         int first = page * PAGE_SIZE;
         int end = paged ? Math.min(first + PAGE_SIZE, modes.size()) : modes.size();
-        Inventory menu = Bukkit.createInventory(null, size, Component.text("Игровые режимы"));
+        String title = pool == null ? "Игровые режимы" : pool.name() + " · Выбор сервера";
+        Inventory menu = Bukkit.createInventory(null, size, Component.text(title));
         for (int index = first; index < end; index++){
-            menu.setItem(index - first, modeIcon(modes.get(index)));
+            LobbyApi.Mode mode = modes.get(index);
+            menu.setItem(index - first, pool == null ? modeIcon(mode) : serverIcon(mode));
+        }
+        if (pool != null){
+            menu.setItem(size - 7, button(Material.ARROW, "К режимам"));
+            menu.setItem(size - 5, button(pool.canJoin() ? Material.COMPASS : Material.GRAY_DYE,
+                    pool.canJoin() ? "Автовыбор сервера" : "Нет свободных мест"));
+            menu.setItem(size - 3, button(Material.CLOCK, "Обновить показатели"));
         }
 
         if (page > 0){
@@ -957,16 +1013,54 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             menu.setItem(MAX_MENU_SIZE - 1, next);
         }
 
-        session.menu = new Menu(menu, modes, page);
+        session.menu = new Menu(menu, modes, page, pool);
         player.openInventory(menu);
     }
 
     private void changePage(Player player, Session session, Menu menu, int page){
         onPlayer(player, session, () -> {
             if (!session.busy && session.menu == menu && player.getOpenInventory().getTopInventory() == menu.inventory()){
-                showModes(player, session, menu.modes(), page);
+                showModes(player, session, menu.modes(), page, menu.pool());
             }
         });
+    }
+
+    private ItemStack button(Material material, String name){
+        ItemStack item = new ItemStack(material);
+        item.editMeta(meta -> meta.displayName(Component.text(name, NamedTextColor.AQUA)));
+        return item;
+    }
+
+    private ItemStack serverIcon(LobbyApi.Mode mode){
+        Material wool = switch (mode.health() == null ? "" : mode.health()){
+            case "green" -> Material.LIME_WOOL;
+            case "yellow" -> Material.YELLOW_WOOL;
+            case "red" -> Material.RED_WOOL;
+            default -> Material.GRAY_WOOL;
+        };
+        ItemStack icon = button(wool, mode.name());
+        List<Component> lore = new ArrayList<>();
+        lore.add(Component.text("Онлайн · " + mode.onlinePlayers() + " / " + mode.maxPlayers(), NamedTextColor.WHITE));
+        if (mode.tps() != null && mode.windowMs() != null){
+            lore.add(Component.text(String.format(Locale.ROOT, "Средний TPS за %d с · %.2f",
+                    Math.round(mode.windowMs() / 1000.0), mode.tps()), NamedTextColor.WHITE));
+        }else{
+            lore.add(Component.text("Средний TPS · нет данных", NamedTextColor.GRAY));
+        }
+        if (!mode.canJoin()){
+            lore.add(Component.text("Нет свободных мест", NamedTextColor.RED));
+        }else{
+            if (wool == Material.RED_WOOL){
+                lore.add(Component.text("Высокая нагрузка или мало мест", NamedTextColor.RED));
+            }else if (wool == Material.YELLOW_WOOL){
+                lore.add(Component.text("Повышенная нагрузка", NamedTextColor.YELLOW));
+            }else if (wool == Material.GRAY_WOOL){
+                lore.add(Component.text("Нет свежих данных о нагрузке", NamedTextColor.GRAY));
+            }
+            lore.add(Component.text("Нажми, чтобы войти", NamedTextColor.GREEN));
+        }
+        icon.editMeta(meta -> meta.lore(lore));
+        return icon;
     }
 
     private ItemStack modeIcon(LobbyApi.Mode mode){
@@ -1012,6 +1106,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             lore.add(Component.text(unavailableReason(mode), NamedTextColor.RED));
         }
 
+        if (mode.hasServers()){
+            lore.add(Component.text("Нажми, чтобы выбрать сервер", NamedTextColor.AQUA));
+        }
         ItemStack icon = new ItemStack(mode.canJoin() || mode.canWake() ? Material.COMPASS : Material.GRAY_DYE);
         icon.editMeta(meta -> {
             meta.displayName(Component.text(mode.name()));
@@ -1219,6 +1316,6 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private record Menu(Inventory inventory, List<LobbyApi.Mode> modes, int page) {
+    private record Menu(Inventory inventory, List<LobbyApi.Mode> modes, int page, LobbyApi.Mode pool) {
     }
 }
