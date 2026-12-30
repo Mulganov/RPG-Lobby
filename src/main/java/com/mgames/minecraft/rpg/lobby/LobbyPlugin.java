@@ -19,6 +19,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.util.CachedServerIcon;
 import org.bukkit.GameMode;
+import org.bukkit.GameRules;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -36,11 +37,15 @@ import org.bukkit.block.sign.Side;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.RemoteConsoleCommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.NPC;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -52,6 +57,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -94,6 +100,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final long startedAt = System.currentTimeMillis();
     private LobbyApi api;
+    private World lobbyWorld;
     private volatile int productionPlayers;
     private volatile String lobbyMotd;
     private LobbyIcon lobbyIcon;
@@ -164,6 +171,13 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onServerLoad(ServerLoadEvent event){
         World world = Bukkit.getWorlds().getFirst();
+        lobbyWorld = world;
+        world.setGameRule(GameRules.SPAWN_MOBS, false);
+        world.setGameRule(GameRules.SPAWN_PHANTOMS, false);
+        world.setGameRule(GameRules.SPAWN_PATROLS, false);
+        world.setGameRule(GameRules.SPAWN_WANDERING_TRADERS, false);
+        removeMobs(world.getEntitiesByClass(Mob.class));
+
         for (int x = -PLATFORM_RADIUS; x <= PLATFORM_RADIUS; x++){
             for (int z = -PLATFORM_RADIUS; z <= PLATFORM_RADIUS; z++){
                 Material block = Math.max(Math.abs(x), Math.abs(z)) == PLATFORM_RADIUS ? Material.SEA_LANTERN : Material.SMOOTH_STONE;
@@ -189,6 +203,33 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
             sign.update();
         }
         world.setSpawnLocation(0, SPAWN_Y, 0);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onCreatureSpawn(CreatureSpawnEvent event){
+        if (event.getEntity().getWorld() == lobbyWorld && isVanillaMob(event.getEntity(), event.getSpawnReason())){
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onEntitiesLoad(EntitiesLoadEvent event){
+        if (event.getWorld() == lobbyWorld){
+            removeMobs(event.getEntities());
+        }
+    }
+
+    private void removeMobs(Iterable<? extends Entity> entities){
+        for (Entity entity: entities){
+            if (isVanillaMob(entity, entity.getEntitySpawnReason())){
+                entity.remove();
+            }
+        }
+    }
+
+    private boolean isVanillaMob(Entity entity, CreatureSpawnEvent.SpawnReason reason){
+        return entity instanceof Mob && !(entity instanceof NPC)
+                && reason != CreatureSpawnEvent.SpawnReason.CUSTOM && !entity.hasMetadata("NPC");
     }
 
     @EventHandler
