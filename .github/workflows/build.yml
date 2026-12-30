@@ -2,7 +2,7 @@ name: Build Lobby
 
 on:
   push:
-    branches: [main]
+    branches: [checks/lobby-no-mobs-3012-a]
   workflow_dispatch:
 
 permissions:
