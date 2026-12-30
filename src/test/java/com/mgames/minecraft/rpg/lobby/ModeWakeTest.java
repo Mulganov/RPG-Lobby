@@ -30,6 +30,28 @@ class ModeWakeTest {
     }
 
     @Test
+    void readsMaintenanceForEachServerIndependentlyOfLoadAndRoleAccess(){
+        String json = """
+                {"modes":[{"serverId":"mode:buildborn:prod","servers":[
+                  {"serverId":"open","health":"green","canJoin":true},
+                  {"serverId":"closed","health":"green","maintenanceSeconds":0,"canJoin":true},
+                  {"serverId":"full","health":"red","maintenanceSeconds":0,"canJoin":false},
+                  {"serverId":"scheduled","health":"green","maintenanceSeconds":90,"canJoin":true}
+                ]}]}
+                """;
+        LobbyApi.Response response = new com.google.gson.Gson().fromJson(json, LobbyApi.Response.class);
+        LobbyApi.Mode pool = response.modes().getFirst();
+        assertFalse(pool.maintenance());
+        assertFalse(pool.servers().getFirst().maintenance());
+        assertTrue(pool.servers().get(1).maintenance());
+        assertTrue(pool.servers().get(1).canJoin());
+        assertTrue(pool.servers().get(2).maintenance());
+        assertFalse(pool.servers().get(2).canJoin());
+        assertFalse(pool.servers().getLast().maintenance());
+        assertTrue(pool.servers().getLast().maintenanceSeconds() == 90);
+    }
+
+    @Test
     void readsServerChoicesWithoutChangingOldModeEntries(){
         String json = """
                 {"modes":[{"serverId":"mode:buildborn:prod","servers":[
