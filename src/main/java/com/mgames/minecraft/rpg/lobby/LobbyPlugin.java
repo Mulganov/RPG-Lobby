@@ -938,16 +938,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     private void openModes(Player player, Session session){
         complete(player, session, api.modes(player, session.token), response -> {
             if (response != null && response.modes() != null){
-                List<LobbyApi.Mode> modes = new ArrayList<>(response.modes());
-                modes.removeIf(LobbyApi.Mode::permissionDenied);
-
-                if (modes.isEmpty()){
-                    closeModes(player, session);
-                    player.sendMessage("Сейчас нет доступных режимов. Попробуй /modes чуть позже.");
-                    return;
-                }
-
-                showModes(player, session, modes, 0);
+                showModes(player, session, response.modes());
             }else if (response != null && "invalid_session".equals(response.error())){
                 endSession(player, session);
             }else{
@@ -956,8 +947,17 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         });
     }
 
-    private void showModes(Player player, Session session, List<LobbyApi.Mode> modes, int page){
-        showModes(player, session, modes, page, null);
+    private void showModes(Player player, Session session, List<LobbyApi.Mode> catalog){
+        List<LobbyApi.Mode> modes = new ArrayList<>(catalog);
+        modes.removeIf(LobbyApi.Mode::permissionDenied);
+
+        if (modes.isEmpty()){
+            closeModes(player, session);
+            player.sendMessage("Сейчас нет доступных режимов. Попробуй /modes чуть позже.");
+            return;
+        }
+
+        showModes(player, session, modes, 0, null);
     }
 
     private void openServers(Player player, Session session, Menu menu, LobbyApi.Mode pool){
@@ -976,6 +976,9 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
                         return;
                     }
                 }
+                // Во время выбора могли закрыть последний доступный сервер.
+                showModes(player, session, response.modes());
+                return;
             }
             player.sendMessage(Component.text("Список серверов недоступен. Попробуй ещё раз.", NamedTextColor.RED));
         });
@@ -1032,7 +1035,7 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
     }
 
     private ItemStack serverIcon(LobbyApi.Mode mode){
-        Material wool = switch (mode.health() == null ? "" : mode.health()){
+        Material wool = mode.maintenance() ? Material.RED_WOOL : switch (mode.health() == null ? "" : mode.health()){
             case "green" -> Material.LIME_WOOL;
             case "yellow" -> Material.YELLOW_WOOL;
             case "red" -> Material.RED_WOOL;
@@ -1040,6 +1043,12 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         };
         ItemStack icon = button(wool, mode.name());
         List<Component> lore = new ArrayList<>();
+        if (mode.maintenance()){
+            lore.add(Component.text("Закрыт на техработы", NamedTextColor.RED));
+        }else if (mode.maintenanceSeconds() != null){
+            lore.add(Component.text("Запланированы техработы", NamedTextColor.GOLD));
+        }
+
         lore.add(Component.text("Онлайн · " + mode.onlinePlayers() + " / " + mode.maxPlayers(), NamedTextColor.WHITE));
         if (mode.tps() != null && mode.windowMs() != null){
             lore.add(Component.text(String.format(Locale.ROOT, "Средний TPS за %d с · %.2f",
@@ -1047,7 +1056,13 @@ public class LobbyPlugin extends JavaPlugin implements Listener {
         }else{
             lore.add(Component.text("Средний TPS · нет данных", NamedTextColor.GRAY));
         }
-        if (!mode.canJoin()){
+        if (mode.maintenance()){
+            if (mode.canJoin()){
+                lore.add(Component.text("Вход по твоей роли разрешён", NamedTextColor.GOLD));
+            }else if (mode.maxPlayers() > 0 && mode.onlinePlayers() >= mode.maxPlayers()){
+                lore.add(Component.text("Нет свободных мест", NamedTextColor.RED));
+            }
+        }else if (!mode.canJoin()){
             lore.add(Component.text("Нет свободных мест", NamedTextColor.RED));
         }else{
             if (wool == Material.RED_WOOL){
